@@ -1,0 +1,33 @@
+# Local environment files (never commit secrets or local overrides)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Build outputs & binaries
+bin/
+build/bin/
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Frontend dependencies & build artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Local runtime state & SQLite sidecar files
+.dev-state/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Test artifacts
+coverage.out
+*.test
+
+# OS metadata
+.DS_Store
+Thumbs.db

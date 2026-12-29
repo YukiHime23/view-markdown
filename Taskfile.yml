@@ -1,0 +1,72 @@
+version: '3'
+
+# Invoke tasks via:
+#   wails3 task <name>
+# or (if standalone go-task is installed):
+#   task <name>
+
+vars:
+  WAILS_VERSION: 'v3.0.0'
+  BINARY_NAME: 'mdui'
+  BINARY_PATH: 'bin/mdui{{exeExt}}'
+  SMOKE_FIXTURE: 'testdata/fixtures/sample-smoke.md'
+
+tasks:
+  check:wails-version:
+    desc: Verify installed wails3 CLI matches pinned WAILS_VERSION
+    cmds:
+      - cmd: |
+          powershell -NoProfile -Command "\$actual = ((& wails3 version 2>&1) -join ' ').Trim(); Write-Host ('Expected wails3: {{.WAILS_VERSION}}, actual: ' + \$actual); if (\$actual -ne '{{.WAILS_VERSION}}') { Write-Error 'wails3 version mismatch'; exit 1 }"
+        platforms: [windows]
+      - cmd: |
+          RAW="$(wails3 version 2>&1)"
+          set -- ${RAW}
+          ACTUAL="$1"
+          echo "Expected wails3: {{.WAILS_VERSION}}, actual: ${ACTUAL}"
+          if [ "${ACTUAL}" != "{{.WAILS_VERSION}}" ]; then
+            echo "ERROR: wails3 version mismatch (expected {{.WAILS_VERSION}}, got ${ACTUAL})"
+            exit 1
+          fi
+        platforms: [linux, darwin]
+
+  test:
+    desc: Run all Go unit tests
+    cmds:
+      - go test -v ./...
+
+  test:race:
+    desc: Run all Go tests with race detector enabled
+    cmds:
+      - go test -race ./...
+
+  build:
+    desc: Build the mdui binary into bin/
+    cmds:
+      - go build -o {{.BINARY_PATH}} ./cmd/mdui
+
+  smoke:
+    desc: Build and run live smoke check against sample fixture
+    deps: [build]
+    cmds:
+      - ./{{.BINARY_PATH}} -smoke-check {{.SMOKE_FIXTURE}}
+
+  bindings:
+    desc: Generate Wails v3 TypeScript bindings (available after M1.6)
+    deps: [check:wails-version]
+    cmds:
+      - wails3 generate bindings
+
+  dev:
+    desc: Run Wails v3 development mode (available after M1.6)
+    deps: [check:wails-version]
+    cmds:
+      - wails3 dev
+
+  clean:
+    desc: Remove build outputs and local temporary test artifacts
+    cmds:
+      - cmd: |
+          powershell -NoProfile -Command "foreach (\$p in 'bin','build/bin','dist','coverage.out') { if (Test-Path \$p) { Remove-Item -Recurse -Force \$p } }"
+        platforms: [windows]
+      - cmd: rm -rf bin build/bin dist coverage.out
+        platforms: [linux, darwin]
