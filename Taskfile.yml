@@ -13,10 +13,10 @@ vars:
 
 tasks:
   check:wails-version:
-    desc: Verify installed wails3 CLI matches pinned WAILS_VERSION
+    desc: Verify installed wails3 CLI and go.mod match pinned WAILS_VERSION
     cmds:
       - cmd: |
-          powershell -NoProfile -Command "\$actual = ((& wails3 version 2>&1) -join ' ').Trim(); Write-Host ('Expected wails3: {{.WAILS_VERSION}}, actual: ' + \$actual); if (\$actual -ne '{{.WAILS_VERSION}}') { Write-Error 'wails3 version mismatch'; exit 1 }"
+          powershell -NoProfile -Command "\$actual = ((& wails3 version 2>&1) -join ' ').Trim(); Write-Host ('Expected wails3: {{.WAILS_VERSION}}, actual: ' + \$actual); if (\$actual -ne '{{.WAILS_VERSION}}') { Write-Error 'wails3 version mismatch'; exit 1 }; \$gomod = Get-Content -Raw 'go.mod'; if (\$gomod -notmatch 'github\.com/wailsapp/wails/v3\s+{{.WAILS_VERSION}}(\s|$)') { Write-Error 'go.mod wails3 version mismatch'; exit 1 }"
         platforms: [windows]
       - cmd: |
           RAW="$(wails3 version 2>&1)"
@@ -25,6 +25,10 @@ tasks:
           echo "Expected wails3: {{.WAILS_VERSION}}, actual: ${ACTUAL}"
           if [ "${ACTUAL}" != "{{.WAILS_VERSION}}" ]; then
             echo "ERROR: wails3 version mismatch (expected {{.WAILS_VERSION}}, got ${ACTUAL})"
+            exit 1
+          fi
+          if ! grep -Eq 'github\.com/wailsapp/wails/v3[[:space:]]+{{.WAILS_VERSION}}([[:space:]]|$)' go.mod; then
+            echo "ERROR: go.mod missing github.com/wailsapp/wails/v3 {{.WAILS_VERSION}}"
             exit 1
           fi
         platforms: [linux, darwin]
@@ -40,9 +44,14 @@ tasks:
       - go test -race ./...
 
   build:
-    desc: Build the mdui binary into bin/
+    desc: Build frontend bundle and mdui desktop binary into bin/
+    deps: [check:wails-version]
     cmds:
-      - go build -o {{.BINARY_PATH}} ./cmd/mdui
+      - cmd: powershell -NoProfile -Command "Push-Location frontend; try { & npm.cmd run build; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE } } finally { Pop-Location }"
+        platforms: [windows]
+      - cmd: cd frontend && npm run build
+        platforms: [linux, darwin]
+      - go build -tags embed_dist -o {{.BINARY_PATH}} ./cmd/mdui
 
   smoke:
     desc: Build and run live smoke check against sample fixture
@@ -51,13 +60,13 @@ tasks:
       - ./{{.BINARY_PATH}} -smoke-check {{.SMOKE_FIXTURE}}
 
   bindings:
-    desc: Generate Wails v3 TypeScript bindings (available after M1.6)
+    desc: Generate Wails v3 TypeScript bindings
     deps: [check:wails-version]
     cmds:
-      - wails3 generate bindings
+      - wails3 generate bindings -ts -d frontend/bindings ./...
 
   dev:
-    desc: Run Wails v3 development mode (available after M1.6)
+    desc: Run Wails v3 development mode
     deps: [check:wails-version]
     cmds:
       - wails3 dev
@@ -66,7 +75,7 @@ tasks:
     desc: Remove build outputs and local temporary test artifacts
     cmds:
       - cmd: |
-          powershell -NoProfile -Command "foreach (\$p in 'bin','build/bin','dist','coverage.out') { if (Test-Path \$p) { Remove-Item -Recurse -Force \$p } }"
+          powershell -NoProfile -Command "foreach (\$p in 'bin','build/bin','dist','frontend/dist','coverage.out') { if (Test-Path \$p) { Remove-Item -Recurse -Force \$p } }"
         platforms: [windows]
-      - cmd: rm -rf bin build/bin dist coverage.out
+      - cmd: rm -rf bin build/bin dist frontend/dist coverage.out
         platforms: [linux, darwin]

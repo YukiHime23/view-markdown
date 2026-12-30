@@ -178,13 +178,14 @@ Theo nguyên lý thiết kế **Deep Modules**, hệ thống gom độ phức t�
   func Apply(raw []byte, doc *mdscan.ParsedDocument, op MutationOp) (PatchResult, error)
   ```
 - **Các loại `MutationOp` hỗ trợ**:
-  1. `ReplaceBlockMarkdownOp{BlockID, RawMarkdown}` (dùng cho WYSIWYG block edit, Mermaid/KaTeX code edit).
+  1. `ReplaceBlockMarkdownOp{BlockID, RawMarkdown}` (dùng cho WYSIWYG block edit, sửa YAML Frontmatter thô, Mermaid/KaTeX code edit).
   2. `PatchFrontmatterOp{Upserts, Deletions}` (dùng cho Lens 1 — thao tác trên cây `gopkg.in/yaml.v3` `yaml.Node` để bảo toàn 100% comment và thứ tự khóa).
-  3. `PatchTableOp{BlockID, CellEdits, RowOps, ColOps, AlignmentOps}` (dùng cho Lens 2 & Lens 4 chế độ bảng).
+  3. `PatchTableOp{BlockID, CellEdits, RowOps, ColOps, AlignmentOps, CommitRowOrder}` (dùng cho Lens 2 & Lens 4 chế độ bảng, bao gồm cam kết thứ tự hàng `CommitRowOrder` nguyên tử).
   4. `MoveKanbanTaskOp{TaskBlockID, TargetHeadingBlockID, TargetIndex}` & `ToggleTaskOp{TaskBlockID, Checked}` (dùng cho Lens 3 — di chuyển nguyên lát cắt byte gốc của task item kèm toàn bộ cây con thụt lề của nó sang dưới danh sách của Heading đích).
-  5. `PatchStructuredSectionOp{HeadingBlockID, Title, KeyValues, BodyMarkdown}` (dùng cho Lens 4 chế độ tiểu mục).
-  6. `ReorderSlidesOp{SlideIndexOrder}`, `InsertSlideOp`, `DeleteSlideOp` (dùng cho Lens 5 — hoán đổi các lát cắt phân đoạn ngăn cách bởi các `ThematicBreak` cấp root).
-  7. `ReplaceFullDocumentOp{RawMarkdown}` (chỉ dùng khi người dùng gõ trực tiếp trong chế độ `Raw Markdown`).
+  5. `PatchAlertTypeOp{BlockID, AlertType}` (chỉ splice token `[!TYPE]` trên GitHub Alert block) & `AppendMarkdownSnippetOp{SnippetMarkdown}` (chèn snippet chuẩn vào cuối file).
+  6. `PatchStructuredSectionOp{HeadingBlockID, Title, KeyValues, BodyMarkdown}` (dùng cho Lens 4 chế độ tiểu mục).
+  7. `ReorderSlidesOp{SlideIndexOrder}`, `InsertSlideOp`, `DeleteSlideOp` (dùng cho Lens 5 — hoán đổi các lát cắt phân đoạn ngăn cách bởi các `ThematicBreak` cấp root).
+  8. `ReplaceFullDocumentOp{RawMarkdown}` (chỉ dùng khi người dùng gõ trực tiếp trong chế độ `Raw Markdown`).
 
 ### 3.3. `internal/fsatomic` — Hệ thống File Nguyên tử & Theo dõi Thay đổi Ngoài
 - **Điểm nối (Seam) & Adapters**: Đặt giao diện `FileStore` để tầng `session` chạy trên `OSAtomicStore` ở production và `MemoryAtomicStore` (có giả lập khóa file Windows & bắn sự kiện watcher nhân tạo) trong unit test.
@@ -230,19 +231,48 @@ Theo nguyên lý thiết kế **Deep Modules**, hệ thống gom độ phức t�
       ApplyMutation(ctx context.Context, sessionID string, baseRev uint64, op mdpatch.MutationOp) (*SessionViewDTO, error)
       UpdateUIState(ctx context.Context, sessionID string, patch sidecar.UIStatePatch) (*sidecar.DocumentUIState, error)
       Save(ctx context.Context, sessionID string) (*SaveReceiptDTO, error)
-      ResolveExternalConflict(ctx context.Context, sessionID string, action ConflictAction) (*SessionViewDTO, error)
+      SetAutoSave(ctx context.Context, sessionID string, enabled bool) error
+      ResolveExternalConflict(ctx context.Context, sessionID string, action ConflictAction) (*SessionViewDTO, *DiffPayload, error)
       Undo(ctx context.Context, sessionID string) (*SessionViewDTO, error)
       Redo(ctx context.Context, sessionID string) (*SessionViewDTO, error)
+      AllowedRootsForSession(sessionID string) ([]string, bool)
+      RegisterWorkspaceRoot(sessionID string, rootDir string) error
+      SessionDir(sessionID string) (string, bool)
       CloseSubscriber(ctx context.Context, sessionID string, subscriberWindowID string) error
+      CloseAll(ctx context.Context) error
   }
   ```
+- **Điều phối đa cửa sổ & vòng đời file trên `*DocumentSessionManager`**:
+  - `CloseWindowSubscribers(ctx, windowID)`: Gỡ `windowID` khỏi mọi phiên đang mở khi cửa sổ đóng; các phiên còn subscriber khác phát sự kiện `"session:subscribers"` kèm `SubscriberCount` mới, còn phiên hết subscriber sẽ dừng watcher và đóng sạch.
+  - `RelocateOpenSession(ctx, oldPath, renameFn)`: Tạm dừng watcher cũ khi đổi tên file qua Sidebar để tránh race `"session:orphaned"`, cập nhật `canonicalPath` / `byPath` / Sidecar, giữ nguyên bản nháp `dirty` trong RAM và phát `"session:updated"`.
+  - `CloseOpenSessionForDelete(ctx, path, deleteFn)`: Chặn xóa bằng `ErrDirtySessionActive` nếu phiên đang `dirty`; nếu sạch, đóng/gỡ phiên trước khi xóa đĩa và phát `"session:closed"`.
 
 ### 3.6. `internal/assetserver` & `internal/workspace` — Tài nguyên Cục bộ & Cây Thư mục
 - **`internal/assetserver`**: Cung cấp `http.Handler` gắn vào `AssetServer.Middleware` của Wails v3 tại tiền tố `/__local_asset__`.
   - Nhận query `?session=<sessionID>&rel=<urlEncodedRelPath>`.
-  - Tra cứu thư mục cha đã xác thực của `sessionID` (và thư mục gốc `WorkspaceRoot` nếu đang mở Folder Workspace).
+  - Tra cứu thư mục cha đã xác thực của `sessionID` (và thư mục gốc `WorkspaceRoot` đã đăng ký qua `SessionService.RegisterWorkspaceRoot` nếu đang mở Folder Workspace).
   - Phân giải `target := filepath.Clean(filepath.Join(docDir, relPath))` kết hợp `filepath.EvalSymlinks(target)`. Chỉ cho phép đọc file nếu `target` nằm bên trong `AllowedRoots` của phiên đang mở và có phần mở rộng thuộc danh sách media an toàn (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.avif`, `.bmp`). Với `.svg`, gắn header `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` để triệt tiêu vector thực thi script trong ảnh SVG.
-- **`internal/workspace`**: Quét cây thư mục có tôn trọng danh sách loại trừ, và thực hiện `ImportDroppedMedia(sessionDir, assetRelDir, externalFilePaths)` khi nhận sự kiện `WindowFilesDropped` hoặc dán ảnh Clipboard, trả về chuỗi đường dẫn POSIX tương đối (`./assets/diagram.png`) để chèn vào tài liệu.
+- **`internal/workspace`**: Quét cây thư mục có tôn trọng danh sách loại trừ; thực hiện `ImportDroppedMedia(sessionDir, assetRelDir, externalFilePaths)` khi nhận `WindowFilesDropped` và `SaveClipboardImage(sessionDir, assetRelDir, imageBytes, ext, now)` (kiểm tra magic bytes PNG/JPEG/WebP/GIF, giới hạn `MaxClipboardImageBytes = 25 MiB`, chống ghi đè bằng `O_CREATE|O_EXCL`) khi dán ảnh Clipboard, trả về chuỗi đường dẫn POSIX tương đối (`./assets/...`).
+
+### 3.7. `internal/wailsapi` — Lớp Dịch vụ Typed RPC & Event Bus (Wails v3)
+- **`SessionService`**:
+  - Vòng đời & đồng bộ phiên: `OpenFile(ctx, path, windowID)`, `CloseTab(ctx, sessionID, windowID)`, `RegisterWorkspaceRoot(ctx, sessionID, rootDir)`, `UpdateUIState(ctx, sessionID, patch)`, `Save(ctx, sessionID)`, `SetAutoSave(ctx, sessionID, enabled)`, `ResolveExternalConflict(ctx, sessionID, action)`, `Undo(ctx, sessionID)`, `Redo(ctx, sessionID)`.
+  - Biến đổi toàn văn & phẫu thuật theo `BlockID`:
+    - `ReplaceRawMarkdown(ctx, sessionID, baseRev, rawMarkdown)`
+    - `ReplaceBlockMarkdown(ctx, sessionID, baseRev, blockID, rawMarkdown)`
+    - `PatchFrontmatter(ctx, sessionID, baseRev, req FrontmatterPatchRequest)` (hỗ trợ `string`, `number`, `bool`, `date`, `list`, `raw_yaml`, `null`)
+    - `PatchTable(ctx, sessionID, baseRev, req TablePatchRequest)` (`cellEdits`, `rowOps`, `colOps`, `alignmentOps`, `commitRowOrder`)
+    - `ToggleTask(ctx, sessionID, baseRev, taskBlockID, checked)`
+    - `ChangeAlertType(ctx, sessionID, baseRev, blockID, alertType)` (`NOTE` | `TIP` | `IMPORTANT` | `WARNING` | `CAUTION`)
+    - `AppendTemplate(ctx, sessionID, baseRev, snippetMarkdown)`
+- **`WorkspaceService`**:
+  - `GetStartupPaths(ctx)`, `OpenWorkspace(ctx, dirPath)`, `GetTree(ctx, rootDir, filter)`, `CreateFile(ctx, rootDir, relPath)`, `RenameFile(ctx, rootDir, oldRelPath, newRelPath)` (phối hợp `SessionPathRelocator` + `sidecar.Relocate`), `DeleteFile(ctx, rootDir, relPath)` (phối hợp `SessionDeleteCoordinator`), `ImportDroppedMedia(ctx, sessionID, externalPaths)`, `PasteClipboardImage(ctx, sessionID, base64Data, mimeType)`, `ListRecent(ctx, limit)`, `PickMarkdownFile(ctx)`, `PickWorkspaceFolder(ctx)`.
+- **`WindowService`**:
+  - `OpenSplitWindow(ctx, req SplitWindowRequest) (string, error)`: Lưu payload khởi tạo idempotent theo `windowID` và mở cửa sổ Wails phụ tại `/?windowId=<id>` với listener `WindowFilesDropped` gắn `TargetWindowID` và `WindowClosing` dọn dẹp qua `WindowSubscriberCleaner`.
+  - `GetWindowBootstrap(ctx, windowID) (*WindowBootstrapDTO, error)`: Đọc idempotent cấu hình `CanonicalPath`, `InitialLens`, `WorkspaceRoot` cho cửa sổ phụ (trả `nil` với `"win-main"` hoặc ID không tồn tại).
+- **Hợp đồng Sự kiện Runtime (`WailsBroadcaster` / `Events.On`)**:
+  - Sự kiện phiên (`SessionEvent`): `"session:updated"` (đồng bộ mutation, đổi tên hoặc subscriber tăng/giảm qua `Open`/`CloseSubscriber`), `"session:subscribers"` (cập nhật `SubscriberCount` khi một cửa sổ đóng qua `CloseWindowSubscribers`), `"session:closed"` (đóng tab sạch trên mọi cửa sổ khi file sạch bị xóa từ Workspace), `"session:saved"`, `"session:reloaded"`, `"session:conflict"`, `"session:orphaned"`.
+  - Sự kiện cửa sổ (`PathsEvent{Paths, TargetWindowID}`): `"app:open-paths"` và `"window:files-dropped"` định tuyến theo `TargetWindowID` (`"win-main"` hoặc `"win-<hex>"`) để không kích hoạt nhầm các cửa sổ khác.
 
 ---
 

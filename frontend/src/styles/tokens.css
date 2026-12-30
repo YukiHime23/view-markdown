@@ -1,0 +1,161 @@
+:root {
+  /* Typography — Vietnamese-safe local/system font stacks (no external CDN) */
+  --font-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+  /* Light Mode — Archival Paper */
+  --bg-canvas: #F7F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-sidebar: #EFECE5;
+  --bg-rail: #F2EFE8;
+  --bg-sunken: #EFECE4;
+  --bg-raised: #FFFFFF;
+
+  --text-primary: #1C1B18;
+  --text-muted: #57534E;
+  --text-subtle: #6A655C;
+
+  --line-hairline: #E3DFD5;
+  --line-strong: #CFC9BC;
+
+  /* Primary — Deep Pine */
+  --accent: #1F6B5C;
+  --accent-deep: #175247;
+  --accent-ink: #FFFFFF;
+  --sidecar-bg: #E6F2EF;
+  --accent-line: #A5CEC5;
+
+  /* Semantic Signals (WCAG AA >= 4.5:1) */
+  --dirty-amber: #C47A1C;
+  --signal-amber: #8A4B08;
+  --signal-amber-wash: #FDF5E6;
+  --signal-amber-line: #E4C38B;
+
+  --conflict-red: #B42318;
+  --signal-crimson: #A62626;
+  --signal-crimson-wash: #FDEEEE;
+  --signal-crimson-line: #E5B4B4;
+
+  /* GitHub Alerts (WCAG AA >= 4.5:1) */
+  --alert-note-ink: #1D568A;
+  --alert-note-wash: #EEF4FA;
+  --alert-note-line: #A8C6E3;
+
+  --alert-tip-ink: #1B664B;
+  --alert-tip-wash: #ECF7F2;
+  --alert-tip-line: #A2D4C0;
+
+  --alert-important-ink: #623F8B;
+  --alert-important-wash: #F4EFFA;
+  --alert-important-line: #CBB6E3;
+
+  --alert-warning-ink: #8A4B08;
+  --alert-warning-wash: #FDF5E6;
+  --alert-warning-line: #E4C38B;
+
+  --alert-caution-ink: #A62626;
+  --alert-caution-wash: #FDEEEE;
+  --alert-caution-line: #E5B4B4;
+
+  /* Shadows — Flat tonal layering, shadow only on floating overlays */
+  --shadow-chip: 0 1px 2px rgba(28, 27, 24, 0.08);
+  --shadow-overlay: 0 8px 24px rgba(28, 27, 24, 0.12), 0 0 0 1px var(--line-strong);
+
+  /* Radii & Spacing (4px rhythm) */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 9999px;
+
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  /* Motion */
+  --ease-micro: 120ms cubic-bezier(0.2, 0, 0, 1);
+  --ease-panel: 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-sync: 450ms ease-out;
+}
+
+[data-theme="dark"] {
+  /* Dark Mode — Obsidian Slate */
+  --bg-canvas: #141517;
+  --bg-surface: #1B1D20;
+  --bg-sidebar: #181A1D;
+  --bg-rail: #181A1D;
+  --bg-sunken: #101113;
+  --bg-raised: #23262A;
+
+  --text-primary: #ECEAE4;
+  --text-muted: #A8A49B;
+  --text-subtle: #959187;
+
+  --line-hairline: #2A2D32;
+  --line-strong: #3D4249;
+
+  /* Primary — Pine-Mint */
+  --accent: #4FB39E;
+  --accent-deep: #7ED1BF;
+  --accent-ink: #0E241F;
+  --sidecar-bg: #1A332E;
+  --accent-line: #2E5E54;
+
+  /* Semantic Signals (Dark) */
+  --dirty-amber: #EBB457;
+  --signal-amber: #EBB457;
+  --signal-amber-wash: #2A2112;
+  --signal-amber-line: #5C441D;
+
+  --conflict-red: #F0807A;
+  --signal-crimson: #F0807A;
+  --signal-crimson-wash: #2E1818;
+  --signal-crimson-line: #5E2929;
+
+  /* GitHub Alerts (Dark) */
+  --alert-note-ink: #79B4EC;
+  --alert-note-wash: #162330;
+  --alert-note-line: #294966;
+
+  --alert-tip-ink: #63C99F;
+  --alert-tip-wash: #132620;
+  --alert-tip-line: #254D3E;
+
+  --alert-important-ink: #B997E6;
+  --alert-important-wash: #221B2E;
+  --alert-important-line: #43325E;
+
+  --alert-warning-ink: #EBB457;
+  --alert-warning-wash: #2A2112;
+  --alert-warning-line: #5C441D;
+
+  --alert-caution-ink: #F0807A;
+  --alert-caution-wash: #2E1818;
+  --alert-caution-line: #5E2929;
+
+  --shadow-chip: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--line-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ease-micro: 0ms linear;
+    --ease-panel: 0ms linear;
+    --ease-sync: 0ms linear;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
