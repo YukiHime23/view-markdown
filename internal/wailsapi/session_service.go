@@ -226,6 +226,95 @@ func (s *SessionService) AppendTemplate(ctx context.Context, sessionID string, b
 	})
 }
 
+// MoveKanbanTask moves a top-level Kanban task item (and its subtree) to TargetIndex under TargetHeadingBlockID.
+func (s *SessionService) MoveKanbanTask(ctx context.Context, sessionID string, baseRev uint64, req KanbanMoveRequest) (*session.SessionViewDTO, error) {
+	mgr := s.manager()
+	if mgr == nil {
+		return nil, ErrSessionManagerUnavailable
+	}
+	return mgr.ApplyMutation(ctx, sessionID, baseRev, mdpatch.MoveKanbanTaskOp{
+		TaskBlockID:          req.TaskBlockID,
+		TargetHeadingBlockID: req.TargetHeadingBlockID,
+		TargetIndex:          req.TargetIndex,
+		HeadingLevel:         req.HeadingLevel,
+	})
+}
+
+// AddKanbanTask inserts a new top-level task item into a Kanban column.
+func (s *SessionService) AddKanbanTask(ctx context.Context, sessionID string, baseRev uint64, req KanbanAddTaskRequest) (*session.SessionViewDTO, error) {
+	mgr := s.manager()
+	if mgr == nil {
+		return nil, ErrSessionManagerUnavailable
+	}
+	return mgr.ApplyMutation(ctx, sessionID, baseRev, mdpatch.AddKanbanTaskOp{
+		TargetHeadingBlockID: req.TargetHeadingBlockID,
+		Title:                req.Title,
+		TargetIndex:          req.TargetIndex,
+		HeadingLevel:         req.HeadingLevel,
+	})
+}
+
+// AddKanbanColumn appends a new Kanban heading column.
+func (s *SessionService) AddKanbanColumn(ctx context.Context, sessionID string, baseRev uint64, req KanbanAddColumnRequest) (*session.SessionViewDTO, error) {
+	mgr := s.manager()
+	if mgr == nil {
+		return nil, ErrSessionManagerUnavailable
+	}
+	return mgr.ApplyMutation(ctx, sessionID, baseRev, mdpatch.AddKanbanColumnOp{
+		AfterHeadingBlockID: req.AfterHeadingBlockID,
+		Level:               req.Level,
+		Title:               req.Title,
+	})
+}
+
+// PatchStructuredSection surgically updates a StructuredSection's title, Key: Value attributes, and/or body.
+func (s *SessionService) PatchStructuredSection(ctx context.Context, sessionID string, baseRev uint64, req StructuredSectionPatchRequest) (*session.SessionViewDTO, error) {
+	mgr := s.manager()
+	if mgr == nil {
+		return nil, ErrSessionManagerUnavailable
+	}
+	return mgr.ApplyMutation(ctx, sessionID, baseRev, mdpatch.PatchStructuredSectionOp{
+		HeadingBlockID: req.HeadingBlockID,
+		Title:          req.Title,
+		KeyValues:      req.KeyValues,
+		BodyMarkdown:   req.BodyMarkdown,
+	})
+}
+
+// ReorderSlides reorders root thematic-break slide segments according to slideOrder.
+func (s *SessionService) ReorderSlides(ctx context.Context, sessionID string, baseRev uint64, slideOrder []int) (*session.SessionViewDTO, error) {
+	mgr := s.manager()
+	if mgr == nil {
+		return nil, ErrSessionManagerUnavailable
+	}
+	return mgr.ApplyMutation(ctx, sessionID, baseRev, mdpatch.ReorderSlidesOp{
+		SlideOrder: slideOrder,
+	})
+}
+
+// InsertSlide inserts a new slide segment after req.AfterSlideIndex (-1..N-1).
+func (s *SessionService) InsertSlide(ctx context.Context, sessionID string, baseRev uint64, req SlideInsertRequest) (*session.SessionViewDTO, error) {
+	mgr := s.manager()
+	if mgr == nil {
+		return nil, ErrSessionManagerUnavailable
+	}
+	return mgr.ApplyMutation(ctx, sessionID, baseRev, mdpatch.InsertSlideOp{
+		AfterSlideIndex: req.AfterSlideIndex,
+		ContentMarkdown: req.ContentMarkdown,
+	})
+}
+
+// DeleteSlide deletes the slide at slideIndex along with one adjacent root thematic break.
+func (s *SessionService) DeleteSlide(ctx context.Context, sessionID string, baseRev uint64, slideIndex int) (*session.SessionViewDTO, error) {
+	mgr := s.manager()
+	if mgr == nil {
+		return nil, ErrSessionManagerUnavailable
+	}
+	return mgr.ApplyMutation(ctx, sessionID, baseRev, mdpatch.DeleteSlideOp{
+		SlideIndex: slideIndex,
+	})
+}
+
 // RegisterWorkspaceRoot registers rootDir as an allowed local asset root for sessionID.
 func (s *SessionService) RegisterWorkspaceRoot(ctx context.Context, sessionID string, rootDir string) error {
 	if ctx != nil {

@@ -358,8 +358,41 @@
 }
 
 .mdui-doc-table-wrap:hover .mdui-doc-table-pill-anchor,
-.mdui-doc-table-wrap:focus-within .mdui-doc-table-pill-anchor {
+.mdui-doc-table-wrap:focus-within .mdui-doc-table-pill-anchor,
+.mdui-doc-table-pill-anchor.is-inline-active {
   opacity: 1;
+}
+
+.mdui-doc-kanban-anchor,
+.mdui-doc-inline-kanban-wrap {
+  position: relative;
+}
+
+.mdui-doc-kanban-pill-anchor {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  z-index: 5;
+  opacity: 0;
+  transition: opacity var(--ease-micro);
+}
+
+.mdui-doc-inline-kanban-wrap .mdui-doc-kanban-pill-anchor {
+  top: -12px;
+  right: 8px;
+}
+
+.mdui-doc-block:hover .mdui-doc-kanban-pill-anchor,
+.mdui-doc-block:focus-within .mdui-doc-kanban-pill-anchor,
+.mdui-doc-kanban-anchor:hover .mdui-doc-kanban-pill-anchor,
+.mdui-doc-kanban-anchor:focus-within .mdui-doc-kanban-pill-anchor,
+.mdui-doc-kanban-pill-anchor.is-inline-active {
+  opacity: 1;
+}
+
+.mdui-doc-inline-cards,
+.mdui-doc-inline-kanban-wrap {
+  margin: var(--space-xs) 0;
 }
 
 .mdui-section-lens-pill {
@@ -602,7 +635,8 @@
     padding: 20px 20px;
   }
 
-  .mdui-doc-table-pill-anchor {
+  .mdui-doc-table-pill-anchor,
+  .mdui-doc-kanban-pill-anchor {
     opacity: 0.65;
   }
 

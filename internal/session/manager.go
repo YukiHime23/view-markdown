@@ -417,6 +417,16 @@ func (m *DocumentSessionManager) UpdateUIState(ctx context.Context, sessionID st
 			next.GridViews[k] = cloneGridViewConfig(v)
 		}
 	}
+	if patch.CardViews != nil {
+		for k, v := range patch.CardViews {
+			norm := normalizeCardViewConfig(v)
+			if strings.TrimSpace(norm.SearchQuery) == "" && len(norm.AttributeFilters) == 0 {
+				delete(next.CardViews, k)
+			} else {
+				next.CardViews[k] = norm
+			}
+		}
+	}
 	if patch.ScratchNotes != nil {
 		next.ScratchNotes = slices.Clone(*patch.ScratchNotes)
 		if next.ScratchNotes == nil {
@@ -1165,6 +1175,7 @@ func (m *DocumentSessionManager) loadAndReconcileUIState(
 		ActiveLens:      defaultLensForFile(isLarge),
 		SectionLenses:   make(map[string]string),
 		GridViews:       make(map[string]sidecar.GridViewConfig),
+		CardViews:       make(map[string]sidecar.CardViewConfig),
 		ScratchNotes:    []sidecar.ScratchNote{},
 		UpdatedAt:       time.Now().UTC(),
 	}
@@ -1290,6 +1301,7 @@ func (s *docSession) toViewDTO() *SessionViewDTO {
 func buildDocumentSchema(doc *mdscan.ParsedDocument) sidecar.DocumentSchema {
 	schema := sidecar.DocumentSchema{
 		Tables:        make(map[string][]string),
+		SectionAttrs:  make(map[string][]string),
 		HeadingLevels: make([]int, 0),
 	}
 	if doc == nil {
@@ -1306,6 +1318,19 @@ func buildDocumentSchema(doc *mdscan.ParsedDocument) sidecar.DocumentSchema {
 		if blk.Kind == mdscan.BlockKindHeading && blk.Heading != nil {
 			schema.HeadingLevels = append(schema.HeadingLevels, blk.Heading.Level)
 		}
+	}
+	for _, grp := range doc.StructuredSectionGroups {
+		seen := make(map[string]struct{})
+		var attrs []string
+		for _, sec := range grp.Sections {
+			for _, kv := range sec.KeyValues {
+				if _, ok := seen[kv.Key]; !ok {
+					seen[kv.Key] = struct{}{}
+					attrs = append(attrs, kv.Key)
+				}
+			}
+		}
+		schema.SectionAttrs[grp.Anchor] = attrs
 	}
 	return schema
 }
@@ -1325,6 +1350,23 @@ func cloneGridViewConfig(cfg sidecar.GridViewConfig) sidecar.GridViewConfig {
 	}
 }
 
+func normalizeCardViewConfig(cfg sidecar.CardViewConfig) sidecar.CardViewConfig {
+	var filters map[string][]string
+	for k, vals := range cfg.AttributeFilters {
+		if len(vals) == 0 {
+			continue
+		}
+		if filters == nil {
+			filters = make(map[string][]string)
+		}
+		filters[k] = slices.Clone(vals)
+	}
+	return sidecar.CardViewConfig{
+		SearchQuery:      cfg.SearchQuery,
+		AttributeFilters: filters,
+	}
+}
+
 func cloneUIState(s sidecar.DocumentUIState) sidecar.DocumentUIState {
 	out := s
 	if s.SectionLenses != nil {
@@ -1339,6 +1381,14 @@ func cloneUIState(s sidecar.DocumentUIState) sidecar.DocumentUIState {
 		}
 	} else {
 		out.GridViews = make(map[string]sidecar.GridViewConfig)
+	}
+	if s.CardViews != nil {
+		out.CardViews = make(map[string]sidecar.CardViewConfig, len(s.CardViews))
+		for k, v := range s.CardViews {
+			out.CardViews[k] = normalizeCardViewConfig(v)
+		}
+	} else {
+		out.CardViews = make(map[string]sidecar.CardViewConfig)
 	}
 	if s.ScratchNotes != nil {
 		out.ScratchNotes = slices.Clone(s.ScratchNotes)

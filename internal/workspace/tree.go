@@ -359,9 +359,14 @@ func RenameFile(rootDir string, oldRelPath string, newRelPath string) (string, e
 	return newTarget, nil
 }
 
-// DeleteFile safely removes a regular file at relPath inside rootDir.
+// DeleteFileWithTrash safely moves a regular file at relPath inside rootDir to
+// Trash using mover (defaults to OSTrashMover if nil).
 // Rejects deleting rootDir itself, directories, path traversals, or symlink escapes.
-func DeleteFile(rootDir string, relPath string) error {
+func DeleteFileWithTrash(rootDir string, relPath string, mover TrashMover) error {
+	if mover == nil {
+		mover = OSTrashMover{}
+	}
+
 	canonRoot, err := resolveRootDir(rootDir)
 	if err != nil {
 		return err
@@ -394,13 +399,18 @@ func DeleteFile(rootDir string, relPath string) error {
 		}
 	}
 
-	if err := os.Remove(target); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+	if err := mover.MoveToTrash(target); err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrNotFound) {
 			return fmt.Errorf("%w: %s", ErrNotFound, relPath)
 		}
-		return fmt.Errorf("workspace: remove file: %w", err)
+		return fmt.Errorf("workspace: move file to trash: %w", err)
 	}
 	return nil
+}
+
+// DeleteFile safely moves a regular file at relPath inside rootDir to the OS Recycle Bin / Trash.
+func DeleteFile(rootDir string, relPath string) error {
+	return DeleteFileWithTrash(rootDir, relPath, OSTrashMover{})
 }
 
 func resolveRootDir(rootDir string) (string, error) {

@@ -16,6 +16,10 @@ export {
     MathBlock,
     ParsedDocument,
     ScanWarning,
+    SectionKeyValue,
+    SlideSegment,
+    StructuredSection,
+    StructuredSectionGroup,
     TableAlign,
     TableBlock,
     TaskItem

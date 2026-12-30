@@ -12,6 +12,7 @@ import {
   type DiffPayload
 } from "../../bindings/github.com/antigravity/mdui/internal/session/models.js";
 import {
+  CardViewConfig,
   GridViewConfig,
   LensKind,
   UIStatePatch,
@@ -385,7 +386,7 @@ export function useSessionSync(options: UseSessionSyncOptions = {}) {
       try {
         await WorkspaceService.DeleteFile(root, relPath);
         await refreshTree();
-        showToast(`Đã xóa vĩnh viễn ${relPath}`);
+        showToast(`Đã chuyển ${relPath} vào Thùng rác`);
       } catch (err) {
         showToast(
           `Lỗi xóa file: ${err instanceof Error ? err.message : String(err)}`,
@@ -526,6 +527,14 @@ export function useSessionSync(options: UseSessionSyncOptions = {}) {
         gridViews[tableAnchor] = new GridViewConfig({});
       }
 
+      const cardViews: Record<string, CardViewConfig> = {};
+      for (const sourceKey of Object.keys(target.dto.uiState?.cardViews ?? {})) {
+        cardViews[sourceKey] = new CardViewConfig({
+          searchQuery: "",
+          attributeFilters: {}
+        });
+      }
+
       const sectionLenses: Record<string, string> = {};
       for (const k of Object.keys(target.dto.uiState?.sectionLenses ?? {})) {
         sectionLenses[k] = "";
@@ -536,6 +545,7 @@ export function useSessionSync(options: UseSessionSyncOptions = {}) {
           sessionId,
           new UIStatePatch({
             gridViews,
+            cardViews,
             sectionLenses,
             kanbanHeadingLv: 0
           })

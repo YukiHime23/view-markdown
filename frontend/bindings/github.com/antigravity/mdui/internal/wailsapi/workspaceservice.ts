@@ -26,8 +26,8 @@ export function CreateFile(rootDir: string, relPath: string): $CancellablePromis
 }
 
 /**
- * DeleteFile removes relPath inside rootDir, blocking deletion if an open session has
- * unsaved edits and closing clean open sessions before removing the file on disk.
+ * DeleteFile moves relPath inside rootDir to the OS Recycle Bin / Trash (or attached TrashMover),
+ * blocking deletion if an open session has unsaved edits and closing clean open sessions before removing.
  */
 export function DeleteFile(rootDir: string, relPath: string): $CancellablePromise<void> {
     return $Call.ByID(4153576272, rootDir, relPath);

@@ -1,11 +1,15 @@
 package sidecar
 
+import (
+	"slices"
+	"strings"
+)
+
 // ReconcileWithDocument checks whether the persisted UI state has drifted from the
 // current document content hash (EC-08). When state.LastContentHash != currentHash,
 // it preserves ActiveLens, KanbanHeadingLv, SectionLenses, and ScratchNotes,
-// prunes GridViews entries whose "table#<idx>" key or referenced columns
-// (Sort, Filters, HiddenColumns) no longer exist in schema.Tables,
-// updates LastContentHash to currentHash, and returns drifted = true.
+// prunes GridViews and CardViews entries whose sources or referenced columns/attributes
+// no longer exist in schema, updates LastContentHash to currentHash, and returns drifted = true.
 func ReconcileWithDocument(state *DocumentUIState, schema DocumentSchema, currentHash string) (cleaned *DocumentUIState, drifted bool) {
 	if state == nil {
 		return nil, false
@@ -51,5 +55,66 @@ func ReconcileWithDocument(state *DocumentUIState, schema DocumentSchema, curren
 	}
 	cleaned.GridViews = reconciledGridViews
 
+	reconciledCardViews := make(map[string]CardViewConfig, len(state.CardViews))
+	for sourceKey, cfg := range state.CardViews {
+		validAttrs, exists := validCardAttributesForSource(schema, sourceKey)
+		if !exists {
+			continue
+		}
+
+		var prunedFilters map[string][]string
+		for attrKey, vals := range cfg.AttributeFilters {
+			if len(vals) == 0 {
+				continue
+			}
+			if _, ok := validAttrs[attrKey]; ok {
+				if prunedFilters == nil {
+					prunedFilters = make(map[string][]string)
+				}
+				prunedFilters[attrKey] = slices.Clone(vals)
+			}
+		}
+
+		if strings.TrimSpace(cfg.SearchQuery) == "" && len(prunedFilters) == 0 {
+			continue
+		}
+
+		reconciledCardViews[sourceKey] = CardViewConfig{
+			SearchQuery:      cfg.SearchQuery,
+			AttributeFilters: prunedFilters,
+		}
+	}
+	cleaned.CardViews = reconciledCardViews
+
 	return cleaned, drifted
+}
+
+func validCardAttributesForSource(schema DocumentSchema, sourceKey string) (map[string]struct{}, bool) {
+	if strings.HasPrefix(sourceKey, "table#") {
+		cols, exists := schema.Tables[sourceKey]
+		if !exists {
+			return nil, false
+		}
+		set := make(map[string]struct{})
+		if len(cols) > 1 {
+			for _, col := range cols[1:] {
+				set[col] = struct{}{}
+			}
+		}
+		return set, true
+	}
+
+	if strings.HasPrefix(sourceKey, "sections#") {
+		attrs, exists := schema.SectionAttrs[sourceKey]
+		if !exists {
+			return nil, false
+		}
+		set := make(map[string]struct{}, len(attrs))
+		for _, a := range attrs {
+			set[a] = struct{}{}
+		}
+		return set, true
+	}
+
+	return nil, false
 }

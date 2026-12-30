@@ -3,17 +3,33 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState
 } from "react";
 import {
   BlockKind,
-  type BlockID
+  type BlockID,
+  type KanbanSection
 } from "../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
+import type { SessionViewDTO } from "../../bindings/github.com/antigravity/mdui/internal/session/models.js";
 import {
   UIStatePatch,
+  type CardViewConfig,
   type GridViewConfig
 } from "../../bindings/github.com/antigravity/mdui/internal/sidecar/models.js";
+import type {
+  FrontmatterPatchRequest,
+  KanbanAddColumnRequest,
+  KanbanAddTaskRequest,
+  KanbanMoveRequest,
+  StructuredSectionPatchRequest,
+  TablePatchRequest
+} from "../../bindings/github.com/antigravity/mdui/internal/wailsapi/models.js";
+import {
+  deriveKanbanSectionsForLevel,
+  partitionKanbanClusters
+} from "../lenses/kanban/kanbanModel.ts";
 import type {
   ActiveSurfaceHandle,
   DocumentEditorProps,
@@ -21,7 +37,7 @@ import type {
 } from "../shell/surfaceContracts.ts";
 import type { BlockProseEditorHandle } from "./BlockProseEditor.tsx";
 import { BlockRenderer } from "./BlockRenderer.tsx";
-import type { SectionLensMode } from "./SectionLensPill.tsx";
+import { SectionLensPill, type SectionLensMode } from "./SectionLensPill.tsx";
 import { useClipboardImagePaste } from "./useClipboardImagePaste.ts";
 import "./editor.css";
 
@@ -69,10 +85,18 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
       onAppendTemplate,
       onPatchFrontmatter,
       onPatchTable,
+      onMoveKanbanTask,
+      onAddKanbanTask,
+      onAddKanbanColumn,
+      onPatchStructuredSection,
+      onUpdateKanbanHeadingLv,
+      onUpdateCardView,
       onUpdateUIState,
       onPasteClipboardImage,
       renderPropertiesPanel,
-      renderInlineDataGrid
+      renderInlineDataGrid,
+      renderInlineCards,
+      renderInlineKanban
     },
     ref
   ) {
@@ -83,6 +107,14 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
     const inlineGridCallbacksRef = useRef<Map<string, (inst: ActiveSurfaceHandle | null) => void>>(
       new Map()
     );
+    const inlineCardsHandlesRef = useRef<Map<string, ActiveSurfaceHandle>>(new Map());
+    const inlineCardsCallbacksRef = useRef<Map<string, (inst: ActiveSurfaceHandle | null) => void>>(
+      new Map()
+    );
+    const inlineKanbanHandlesRef = useRef<Map<string, ActiveSurfaceHandle>>(new Map());
+    const inlineKanbanCallbacksRef = useRef<
+      Map<string, (inst: ActiveSurfaceHandle | null) => void>
+    >(new Map());
     const widgetHandlesRef = useRef<Map<BlockID, ActiveSurfaceHandle>>(new Map());
     const widgetCallbacksRef = useRef<Map<BlockID, (inst: ActiveSurfaceHandle | null) => void>>(
       new Map()
@@ -96,13 +128,22 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
     const blocks = document?.Blocks ?? [];
 
     const sessionIdRef = useRef(sessionId);
+    const prevSessionIdRef = useRef(sessionId);
     const revisionRef = useRef(revision);
+    const liveRevisionRef = useRef(revision);
     const focusedBlockIdRef = useRef(focusedBlockId);
     const editingBlockIdRef = useRef(editingBlockId);
     const blocksRef = useRef(blocks);
 
+    if (prevSessionIdRef.current !== sessionId) {
+      prevSessionIdRef.current = sessionId;
+      liveRevisionRef.current = revision;
+    } else if (revision > liveRevisionRef.current) {
+      liveRevisionRef.current = revision;
+    }
+
     sessionIdRef.current = sessionId;
-    revisionRef.current = revision;
+    revisionRef.current = liveRevisionRef.current;
     focusedBlockIdRef.current = focusedBlockId;
     editingBlockIdRef.current = editingBlockId;
     blocksRef.current = blocks;
@@ -145,45 +186,191 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
       }
     }, []);
 
+    const applyRevisionResult = useCallback(
+      <T extends SessionViewDTO | null | void>(res: T): T => {
+        if (
+          res &&
+          typeof res === "object" &&
+          "revision" in res &&
+          typeof (res as { revision?: unknown }).revision === "number"
+        ) {
+          liveRevisionRef.current = Math.max(
+            liveRevisionRef.current,
+            (res as { revision: number }).revision
+          );
+        }
+        return res;
+      },
+      []
+    );
+
+    const wrappedReplaceBlockMarkdown = useCallback(
+      async (
+        sid: string,
+        baseRev: number,
+        blockId: BlockID,
+        rawMarkdown: string
+      ) => {
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onReplaceBlockMarkdown(
+          sid,
+          effectiveRev,
+          blockId,
+          rawMarkdown
+        );
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onReplaceBlockMarkdown]
+    );
+
+    const wrappedToggleTask = useCallback(
+      async (
+        sid: string,
+        baseRev: number,
+        taskBlockId: BlockID,
+        checked: boolean
+      ) => {
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onToggleTask(sid, effectiveRev, taskBlockId, checked);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onToggleTask]
+    );
+
+    const wrappedChangeAlertType = useCallback(
+      async (
+        sid: string,
+        baseRev: number,
+        blockId: BlockID,
+        alertType: string
+      ) => {
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onChangeAlertType(
+          sid,
+          effectiveRev,
+          blockId,
+          alertType
+        );
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onChangeAlertType]
+    );
+
+    const wrappedAppendTemplate = useCallback(
+      async (sid: string, baseRev: number, snippetMarkdown: string) => {
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onAppendTemplate(sid, effectiveRev, snippetMarkdown);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onAppendTemplate]
+    );
+
+    const wrappedPatchFrontmatter = useCallback(
+      async (sid: string, baseRev: number, req: FrontmatterPatchRequest) => {
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onPatchFrontmatter(sid, effectiveRev, req);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onPatchFrontmatter]
+    );
+
+    const wrappedPatchTable = useCallback(
+      async (sid: string, baseRev: number, req: TablePatchRequest) => {
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onPatchTable(sid, effectiveRev, req);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onPatchTable]
+    );
+
+    const wrappedMoveKanbanTask = useCallback(
+      async (sid: string, baseRev: number, req: KanbanMoveRequest) => {
+        if (!onMoveKanbanTask) return null;
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onMoveKanbanTask(sid, effectiveRev, req);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onMoveKanbanTask]
+    );
+
+    const wrappedAddKanbanTask = useCallback(
+      async (sid: string, baseRev: number, req: KanbanAddTaskRequest) => {
+        if (!onAddKanbanTask) return null;
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onAddKanbanTask(sid, effectiveRev, req);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onAddKanbanTask]
+    );
+
+    const wrappedAddKanbanColumn = useCallback(
+      async (sid: string, baseRev: number, req: KanbanAddColumnRequest) => {
+        if (!onAddKanbanColumn) return null;
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onAddKanbanColumn(sid, effectiveRev, req);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onAddKanbanColumn]
+    );
+
+    const wrappedPatchStructuredSection = useCallback(
+      async (
+        sid: string,
+        baseRev: number,
+        req: StructuredSectionPatchRequest
+      ) => {
+        if (!onPatchStructuredSection) return null;
+        const effectiveRev = Math.max(baseRev, liveRevisionRef.current);
+        const res = await onPatchStructuredSection(sid, effectiveRev, req);
+        return applyRevisionResult(res);
+      },
+      [applyRevisionResult, onPatchStructuredSection]
+    );
+
     const handleReplaceBlock = useCallback(
       async (blockId: BlockID, nextMarkdown: string) => {
-        await onReplaceBlockMarkdown(
+        await wrappedReplaceBlockMarkdown(
           sessionIdRef.current,
-          revisionRef.current,
+          liveRevisionRef.current,
           blockId,
           nextMarkdown
         );
       },
-      [onReplaceBlockMarkdown]
+      [wrappedReplaceBlockMarkdown]
     );
 
     const handleToggleTask = useCallback(
       async (taskBlockId: BlockID, checked: boolean) => {
-        await onToggleTask(sessionIdRef.current, revisionRef.current, taskBlockId, checked);
+        await wrappedToggleTask(
+          sessionIdRef.current,
+          liveRevisionRef.current,
+          taskBlockId,
+          checked
+        );
       },
-      [onToggleTask]
+      [wrappedToggleTask]
     );
 
     const handleChangeAlertType = useCallback(
       async (blockId: BlockID, alertType: string) => {
-        await onChangeAlertType(
+        await wrappedChangeAlertType(
           sessionIdRef.current,
-          revisionRef.current,
+          liveRevisionRef.current,
           blockId,
           alertType
         );
       },
-      [onChangeAlertType]
+      [wrappedChangeAlertType]
     );
 
     const handleUpdateSectionLens = useCallback(
-      (tableKey: string, mode: SectionLensMode) => {
-        const value = mode === "datagrid" ? "datagrid" : "";
+      (sectionKey: string, mode: SectionLensMode) => {
+        const value = mode === "wysiwyg" ? "" : mode;
         void onUpdateUIState(
           sessionIdRef.current,
           new UIStatePatch({
             sectionLenses: {
-              [tableKey]: value
+              [sectionKey]: value
             }
           })
         );
@@ -205,6 +392,38 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
       [onUpdateUIState]
     );
 
+    const handleUpdateCardView = useCallback(
+      (sid: string, sourceKey: string, config: CardViewConfig) => {
+        if (onUpdateCardView) {
+          return onUpdateCardView(sid, sourceKey, config);
+        }
+        return onUpdateUIState(
+          sid,
+          new UIStatePatch({
+            cardViews: {
+              [sourceKey]: config
+            }
+          })
+        );
+      },
+      [onUpdateCardView, onUpdateUIState]
+    );
+
+    const handleUpdateKanbanHeadingLv = useCallback(
+      (sid: string, level: number) => {
+        if (onUpdateKanbanHeadingLv) {
+          return onUpdateKanbanHeadingLv(sid, level);
+        }
+        return onUpdateUIState(
+          sid,
+          new UIStatePatch({
+            kanbanHeadingLv: level
+          })
+        );
+      },
+      [onUpdateKanbanHeadingLv, onUpdateUIState]
+    );
+
     const insertMarkdownSnippet = useCallback(
       async (markdownText: string) => {
         if (readOnly) return;
@@ -219,18 +438,22 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
             const nextRaw = targetBlock.RawMarkdown
               ? `${targetBlock.RawMarkdown}\n\n${markdownText}`
               : markdownText;
-            await onReplaceBlockMarkdown(
+            await wrappedReplaceBlockMarkdown(
               sessionIdRef.current,
-              revisionRef.current,
+              liveRevisionRef.current,
               targetBlock.ID,
               nextRaw
             );
             return;
           }
         }
-        await onAppendTemplate(sessionIdRef.current, revisionRef.current, markdownText);
+        await wrappedAppendTemplate(
+          sessionIdRef.current,
+          liveRevisionRef.current,
+          markdownText
+        );
       },
-      [onAppendTemplate, onReplaceBlockMarkdown, readOnly]
+      [readOnly, wrappedAppendTemplate, wrappedReplaceBlockMarkdown]
     );
 
     useClipboardImagePaste({
@@ -256,6 +479,36 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
       return cb;
     }, []);
 
+    const getInlineCardsRef = useCallback((tableKey: string) => {
+      let cb = inlineCardsCallbacksRef.current.get(tableKey);
+      if (!cb) {
+        cb = (inst: ActiveSurfaceHandle | null) => {
+          if (inst) {
+            inlineCardsHandlesRef.current.set(tableKey, inst);
+          } else {
+            inlineCardsHandlesRef.current.delete(tableKey);
+          }
+        };
+        inlineCardsCallbacksRef.current.set(tableKey, cb);
+      }
+      return cb;
+    }, []);
+
+    const getInlineKanbanRef = useCallback((clusterKey: string) => {
+      let cb = inlineKanbanCallbacksRef.current.get(clusterKey);
+      if (!cb) {
+        cb = (inst: ActiveSurfaceHandle | null) => {
+          if (inst) {
+            inlineKanbanHandlesRef.current.set(clusterKey, inst);
+          } else {
+            inlineKanbanHandlesRef.current.delete(clusterKey);
+          }
+        };
+        inlineKanbanCallbacksRef.current.set(clusterKey, cb);
+      }
+      return cb;
+    }, []);
+
     const getWidgetRef = useCallback((blockId: BlockID) => {
       let cb = widgetCallbacksRef.current.get(blockId);
       if (!cb) {
@@ -272,20 +525,30 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
     }, []);
 
     const flush = useCallback(async () => {
-      const tasks: Array<Promise<void>> = [];
+      const taskFns: Array<() => Promise<void>> = [];
       if (propertiesRef.current) {
-        tasks.push(propertiesRef.current.flush());
+        const handle = propertiesRef.current;
+        taskFns.push(() => handle.flush());
       }
       if (activeBlockEditorRef.current) {
-        tasks.push(activeBlockEditorRef.current.flush());
+        const handle = activeBlockEditorRef.current;
+        taskFns.push(() => handle.flush());
       }
       for (const handle of inlineGridHandlesRef.current.values()) {
-        tasks.push(handle.flush());
+        taskFns.push(() => handle.flush());
+      }
+      for (const handle of inlineCardsHandlesRef.current.values()) {
+        taskFns.push(() => handle.flush());
+      }
+      for (const handle of inlineKanbanHandlesRef.current.values()) {
+        taskFns.push(() => handle.flush());
       }
       for (const handle of widgetHandlesRef.current.values()) {
-        tasks.push(handle.flush());
+        taskFns.push(() => handle.flush());
       }
-      await Promise.all(tasks);
+      for (const runTask of taskFns) {
+        await runTask();
+      }
     }, []);
 
     useImperativeHandle(
@@ -319,6 +582,105 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
       }
     }, []);
 
+    const kanbanHeadingLv = uiState?.kanbanHeadingLv ?? 0;
+    const kanbanClusterData = useMemo(() => {
+      const anchorKeyByHeadingId = new Map<BlockID, string>();
+      const activeClusterByAnchorId = new Map<
+        BlockID,
+        { clusterKey: string; anchorHeadingId: BlockID }
+      >();
+      const hiddenBlockIds = new Set<BlockID>();
+
+      if (blocks.length === 0) {
+        return { anchorKeyByHeadingId, activeClusterByAnchorId, hiddenBlockIds };
+      }
+
+      let resolvedSections: KanbanSection[];
+      if (kanbanHeadingLv === 0) {
+        resolvedSections =
+          document?.KanbanSections && document.KanbanSections.length > 0
+            ? document.KanbanSections
+            : deriveKanbanSectionsForLevel(blocks, 0);
+      } else {
+        const byLevelMap = document?.KanbanByLevel as
+          | Record<string, KanbanSection[] | undefined>
+          | undefined;
+        const fromBackend = byLevelMap?.[String(kanbanHeadingLv)];
+        resolvedSections =
+          fromBackend && fromBackend.length > 0
+            ? fromBackend
+            : deriveKanbanSectionsForLevel(blocks, kanbanHeadingLv);
+      }
+
+      const clusters = partitionKanbanClusters(blocks, resolvedSections);
+      if (clusters.length === 0) {
+        return { anchorKeyByHeadingId, activeClusterByAnchorId, hiddenBlockIds };
+      }
+
+      const blockKindById = new Map<BlockID, BlockKind>();
+      const listBlockIdByTaskId = new Map<BlockID, BlockID>();
+      for (const blk of blocks) {
+        blockKindById.set(blk.ID, blk.Kind);
+        if (blk.Kind === BlockKind.BlockKindList && blk.List?.TaskItems?.length) {
+          for (const task of blk.List.TaskItems) {
+            listBlockIdByTaskId.set(task.ID, blk.ID);
+          }
+        }
+      }
+
+      const sectionLenses = uiState?.sectionLenses ?? {};
+      for (let clusterIdx = 0; clusterIdx < clusters.length; clusterIdx++) {
+        const cluster = clusters[clusterIdx];
+        if (cluster.length === 0) continue;
+        const clusterKey = `kanban#${clusterIdx}`;
+        const anchorHeadingId = cluster[0].HeadingBlockID;
+        anchorKeyByHeadingId.set(anchorHeadingId, clusterKey);
+
+        if (sectionLenses[clusterKey] === "kanban" && renderInlineKanban) {
+          activeClusterByAnchorId.set(anchorHeadingId, {
+            clusterKey,
+            anchorHeadingId
+          });
+
+          const addIfClusterBlock = (id: BlockID) => {
+            if (!id || id === anchorHeadingId) return;
+            if (blockKindById.get(id) === BlockKind.BlockKindThematicBreak) return;
+            hiddenBlockIds.add(id);
+          };
+
+          for (const sec of cluster) {
+            addIfClusterBlock(sec.HeadingBlockID);
+            for (const id of sec.HeaderNoteIDs ?? []) {
+              addIfClusterBlock(id);
+            }
+            for (const taskId of sec.TaskIDs ?? []) {
+              const listBlkId = listBlockIdByTaskId.get(taskId);
+              if (listBlkId) {
+                addIfClusterBlock(listBlkId);
+              }
+            }
+            for (const id of sec.FooterNoteIDs ?? []) {
+              addIfClusterBlock(id);
+            }
+          }
+        }
+      }
+
+      return { anchorKeyByHeadingId, activeClusterByAnchorId, hiddenBlockIds };
+    }, [
+      blocks,
+      document?.KanbanByLevel,
+      document?.KanbanSections,
+      kanbanHeadingLv,
+      renderInlineKanban,
+      uiState?.sectionLenses
+    ]);
+
+    const visibleBlocks = useMemo(() => {
+      if (kanbanClusterData.hiddenBlockIds.size === 0) return blocks;
+      return blocks.filter((b) => !kanbanClusterData.hiddenBlockIds.has(b.ID));
+    }, [blocks, kanbanClusterData.hiddenBlockIds]);
+
     const handleContainerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (editingBlockId) return;
       const target = e.target as HTMLElement | null;
@@ -333,23 +695,25 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
       }
 
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        if (blocks.length === 0) return;
+        if (visibleBlocks.length === 0) return;
         e.preventDefault();
         const currentIdx = focusedBlockId
-          ? blocks.findIndex((b) => b.ID === focusedBlockId)
+          ? visibleBlocks.findIndex((b) => b.ID === focusedBlockId)
           : -1;
         let nextIdx: number;
         if (e.key === "ArrowDown") {
-          nextIdx = currentIdx < 0 ? 0 : Math.min(blocks.length - 1, currentIdx + 1);
+          nextIdx =
+            currentIdx < 0 ? 0 : Math.min(visibleBlocks.length - 1, currentIdx + 1);
         } else {
-          nextIdx = currentIdx < 0 ? blocks.length - 1 : Math.max(0, currentIdx - 1);
+          nextIdx =
+            currentIdx < 0 ? visibleBlocks.length - 1 : Math.max(0, currentIdx - 1);
         }
-        focusBlockElement(blocks[nextIdx].ID);
+        focusBlockElement(visibleBlocks[nextIdx].ID);
         return;
       }
 
       if (e.key === "Enter" && focusedBlockId && !readOnly) {
-        const block = blocks.find((b) => b.ID === focusedBlockId);
+        const block = visibleBlocks.find((b) => b.ID === focusedBlockId);
         if (block && EDITABLE_BLOCK_KINDS.has(block.Kind)) {
           e.preventDefault();
           setEditingBlockId(block.ID);
@@ -446,8 +810,8 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
                 frontmatter: document?.Frontmatter ?? null,
                 readOnly,
                 highlight,
-                onPatchFrontmatter,
-                onReplaceFrontmatterRaw: onReplaceBlockMarkdown,
+                onPatchFrontmatter: wrappedPatchFrontmatter,
+                onReplaceFrontmatterRaw: wrappedReplaceBlockMarkdown,
                 surfaceRef: propertiesRef
               } as PropertiesSlotProps & { surfaceRef?: React.Ref<ActiveSurfaceHandle> })}
             </div>
@@ -463,7 +827,13 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
                 <button
                   type="button"
                   className="mdui-btn mdui-btn-sm"
-                  onClick={() => void onAppendTemplate(sessionId, revision, "Đoạn văn mới")}
+                  onClick={() =>
+                    void wrappedAppendTemplate(
+                      sessionId,
+                      liveRevisionRef.current,
+                      "Đoạn văn mới"
+                    )
+                  }
                 >
                   + Thêm đoạn văn
                 </button>
@@ -474,6 +844,56 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
               {blocks.map((block) => {
                 const isTable = block.Kind === BlockKind.BlockKindTable;
                 const currentTableIdx = isTable ? tableCounter++ : 0;
+
+                if (kanbanClusterData.hiddenBlockIds.has(block.ID)) {
+                  return null;
+                }
+
+                const activeKanbanCluster =
+                  kanbanClusterData.activeClusterByAnchorId.get(block.ID);
+                if (activeKanbanCluster && renderInlineKanban) {
+                  return (
+                    <div
+                      key={block.ID}
+                      className="mdui-doc-inline-kanban-wrap"
+                      data-kanban-cluster-key={activeKanbanCluster.clusterKey}
+                      data-inline-kanban="true"
+                      data-testid={`inline-kanban-cluster-${activeKanbanCluster.clusterKey}`}
+                    >
+                      <div
+                        className="mdui-doc-kanban-pill-anchor is-inline-active"
+                        data-section-lens-pill="true"
+                      >
+                        <SectionLensPill
+                          sectionKey={activeKanbanCluster.clusterKey}
+                          kind="kanban"
+                          activeMode="kanban"
+                          onChange={(mode) =>
+                            handleUpdateSectionLens(activeKanbanCluster.clusterKey, mode)
+                          }
+                        />
+                      </div>
+
+                      {renderInlineKanban({
+                        sessionId,
+                        revision,
+                        document,
+                        kanbanHeadingLv,
+                        scopeAnchorHeadingId: activeKanbanCluster.anchorHeadingId,
+                        readOnly,
+                        highlight,
+                        surfaceRef: getInlineKanbanRef(activeKanbanCluster.clusterKey),
+                        onMoveKanbanTask: wrappedMoveKanbanTask,
+                        onAddKanbanTask: wrappedAddKanbanTask,
+                        onAddKanbanColumn: wrappedAddKanbanColumn,
+                        onToggleTask: wrappedToggleTask,
+                        onReplaceBlockMarkdown: wrappedReplaceBlockMarkdown,
+                        onUpdateKanbanHeadingLv: handleUpdateKanbanHeadingLv
+                      })}
+                    </div>
+                  );
+                }
+
                 const isSyncHighlighted =
                   flashActive &&
                   Boolean(highlight) &&
@@ -486,16 +906,26 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
                     block={block}
                     sessionId={sessionId}
                     revision={revision}
+                    document={document}
                     tableIndex={currentTableIdx}
+                    kanbanClusterKey={kanbanClusterData.anchorKeyByHeadingId.get(
+                      block.ID
+                    )}
                     sectionLenses={uiState?.sectionLenses ?? {}}
                     gridViews={uiState?.gridViews ?? {}}
+                    cardViews={uiState?.cardViews}
                     isFocused={focusedBlockId === block.ID}
                     isEditing={editingBlockId === block.ID}
                     readOnly={readOnly}
                     isSyncHighlighted={isSyncHighlighted}
                     highlight={highlight}
                     activeEditorRef={activeBlockEditorRef}
-                    inlineGridRef={isTable ? getInlineGridRef(`table#${currentTableIdx}`) : undefined}
+                    inlineGridRef={
+                      isTable ? getInlineGridRef(`table#${currentTableIdx}`) : undefined
+                    }
+                    inlineCardsRef={
+                      isTable ? getInlineCardsRef(`table#${currentTableIdx}`) : undefined
+                    }
                     widgetRef={getWidgetRef(block.ID)}
                     onFocusBlock={setFocusedBlockId}
                     onStartEdit={(id) => {
@@ -507,9 +937,13 @@ export const DocumentEditor = forwardRef<ActiveSurfaceHandle, DocumentEditorExte
                     onToggleTask={handleToggleTask}
                     onChangeAlertType={handleChangeAlertType}
                     onUpdateSectionLens={handleUpdateSectionLens}
-                    onPatchTable={onPatchTable}
+                    onPatchTable={wrappedPatchTable}
                     onUpdateGridView={handleUpdateGridView}
+                    onPatchStructuredSection={wrappedPatchStructuredSection}
+                    onUpdateCardView={handleUpdateCardView}
+                    onAppendTemplate={wrappedAppendTemplate}
                     renderInlineDataGrid={renderInlineDataGrid}
+                    renderInlineCards={renderInlineCards}
                   />
                 );
               })}

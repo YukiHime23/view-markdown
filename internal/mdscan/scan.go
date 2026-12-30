@@ -153,7 +153,19 @@ func Scan(raw []byte, prev *ParsedDocument) (*ParsedDocument, error) {
 		}
 	}
 
-	doc.KanbanSections = buildKanbanSections(doc.Blocks)
+	doc.KanbanSections = BuildKanbanSectionsForLevel(doc.Blocks, 0)
+	var byLevel map[int][]KanbanSection
+	for lvl := 1; lvl <= 4; lvl++ {
+		if secs := BuildKanbanSectionsForLevel(doc.Blocks, lvl); len(secs) > 0 {
+			if byLevel == nil {
+				byLevel = make(map[int][]KanbanSection, 4)
+			}
+			byLevel[lvl] = secs
+		}
+	}
+	doc.KanbanByLevel = byLevel
+	doc.StructuredSectionGroups = ExtractStructuredSectionGroups(doc.Blocks)
+	doc.Slides = ExtractSlideSegments(doc.Blocks)
 	return doc, nil
 }
 
@@ -1080,175 +1092,6 @@ func (sc *scanner) recordTaskRangesSeq(items []TaskItem, sLine, eLine int, range
 		}
 		cur = itemEndLine + 1
 	}
-}
-
-func buildKanbanSections(blocks []Block) []KanbanSection {
-	if len(blocks) == 0 {
-		return nil
-	}
-
-	// Choose the heading level k that owns the most task lists directly (before any subheading).
-	var directHeadings [7]int
-	var directTasks [7]int
-	for i := range blocks {
-		b := &blocks[i]
-		if b.Kind != BlockKindHeading || b.Heading == nil {
-			continue
-		}
-		lvl := b.Heading.Level
-		if lvl < 1 || lvl > 6 {
-			continue
-		}
-		hasTask := false
-		taskCnt := 0
-		for j := i + 1; j < len(blocks); j++ {
-			nb := &blocks[j]
-			if nb.Kind == BlockKindHeading || nb.Kind == BlockKindThematicBreak {
-				break
-			}
-			if nb.Kind == BlockKindList && nb.List != nil && nb.List.HasTasks {
-				hasTask = true
-				taskCnt += len(nb.List.TaskItems)
-			}
-		}
-		if hasTask {
-			directHeadings[lvl]++
-			directTasks[lvl] += taskCnt
-		}
-	}
-
-	kanbanLevel := 0
-	for lvl := 1; lvl <= 6; lvl++ {
-		if directHeadings[lvl] > directHeadings[kanbanLevel] ||
-			(directHeadings[lvl] == directHeadings[kanbanLevel] && directHeadings[lvl] > 0 && directTasks[lvl] > directTasks[kanbanLevel]) {
-			kanbanLevel = lvl
-		}
-	}
-
-	// Fallback: check indirect ownership (until heading <= lvl or thematic_break)
-	if kanbanLevel == 0 {
-		var nestedHeadings [7]int
-		var nestedTasks [7]int
-		for i := range blocks {
-			b := &blocks[i]
-			if b.Kind != BlockKindHeading || b.Heading == nil {
-				continue
-			}
-			lvl := b.Heading.Level
-			if lvl < 1 || lvl > 6 {
-				continue
-			}
-			hasTask := false
-			taskCnt := 0
-			for j := i + 1; j < len(blocks); j++ {
-				nb := &blocks[j]
-				if nb.Kind == BlockKindThematicBreak {
-					break
-				}
-				if nb.Kind == BlockKindHeading && nb.Heading != nil && nb.Heading.Level <= lvl {
-					break
-				}
-				if nb.Kind == BlockKindList && nb.List != nil && nb.List.HasTasks {
-					hasTask = true
-					taskCnt += len(nb.List.TaskItems)
-				}
-			}
-			if hasTask {
-				nestedHeadings[lvl]++
-				nestedTasks[lvl] += taskCnt
-			}
-		}
-		for lvl := 1; lvl <= 6; lvl++ {
-			if nestedHeadings[lvl] > nestedHeadings[kanbanLevel] ||
-				(nestedHeadings[lvl] == nestedHeadings[kanbanLevel] && nestedHeadings[lvl] > 0 && nestedTasks[lvl] > nestedTasks[kanbanLevel]) {
-				kanbanLevel = lvl
-			}
-		}
-	}
-
-	if kanbanLevel == 0 {
-		return nil
-	}
-
-	// Partition blocks into root thematic-break segments so non-task slides
-	// after "---" are not treated as empty Kanban columns.
-	type segRange struct {
-		start int
-		end   int
-	}
-	var segments []segRange
-	segStart := 0
-	for i := range blocks {
-		if blocks[i].Kind == BlockKindThematicBreak {
-			if i > segStart {
-				segments = append(segments, segRange{start: segStart, end: i})
-			}
-			segStart = i + 1
-		}
-	}
-	if segStart < len(blocks) {
-		segments = append(segments, segRange{start: segStart, end: len(blocks)})
-	}
-
-	var sections []KanbanSection
-	for _, seg := range segments {
-		segHasTaskAtLevel := false
-		for i := seg.start; i < seg.end; i++ {
-			b := &blocks[i]
-			if b.Kind != BlockKindHeading || b.Heading == nil || b.Heading.Level != kanbanLevel {
-				continue
-			}
-			for j := i + 1; j < seg.end; j++ {
-				nb := &blocks[j]
-				if nb.Kind == BlockKindHeading && nb.Heading != nil && nb.Heading.Level <= kanbanLevel {
-					break
-				}
-				if nb.Kind == BlockKindList && nb.List != nil && nb.List.HasTasks {
-					segHasTaskAtLevel = true
-					break
-				}
-			}
-			if segHasTaskAtLevel {
-				break
-			}
-		}
-		if !segHasTaskAtLevel {
-			continue
-		}
-
-		for i := seg.start; i < seg.end; i++ {
-			b := &blocks[i]
-			if b.Kind != BlockKindHeading || b.Heading == nil || b.Heading.Level != kanbanLevel {
-				continue
-			}
-			sec := KanbanSection{
-				HeadingBlockID: b.ID,
-				Level:          kanbanLevel,
-				Title:          b.Heading.Text,
-			}
-			seenTaskList := false
-			for j := i + 1; j < seg.end; j++ {
-				nb := &blocks[j]
-				if nb.Kind == BlockKindHeading && nb.Heading != nil && nb.Heading.Level <= kanbanLevel {
-					break
-				}
-				if nb.Kind == BlockKindList && nb.List != nil && nb.List.HasTasks {
-					seenTaskList = true
-					for _, t := range nb.List.TaskItems {
-						sec.TaskIDs = append(sec.TaskIDs, t.ID)
-					}
-				} else {
-					if !seenTaskList {
-						sec.HeaderNoteIDs = append(sec.HeaderNoteIDs, nb.ID)
-					} else {
-						sec.FooterNoteIDs = append(sec.FooterNoteIDs, nb.ID)
-					}
-				}
-			}
-			sections = append(sections, sec)
-		}
-	}
-	return sections
 }
 
 // --- Custom Math Block Parser ($$...$$) ---

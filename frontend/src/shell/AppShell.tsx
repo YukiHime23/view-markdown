@@ -1,6 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { BlockID } from "../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BlockKind,
+  type BlockID
+} from "../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
+import {
+  CardViewConfig,
   GridViewConfig,
   LensKind,
   UIStatePatch
@@ -11,16 +15,25 @@ import {
 } from "../../bindings/github.com/antigravity/mdui/internal/wailsapi/index.js";
 import {
   FrontmatterPatchRequest,
+  KanbanAddColumnRequest,
+  KanbanAddTaskRequest,
+  KanbanMoveRequest,
+  SlideInsertRequest,
+  StructuredSectionPatchRequest,
   TablePatchRequest
 } from "../../bindings/github.com/antigravity/mdui/internal/wailsapi/models.js";
 import { DocumentEditor } from "../editor/DocumentEditor.tsx";
+import { CardDashboardLens } from "../lenses/cards/CardDashboardLens.tsx";
+import { CardDashboardSurface } from "../lenses/cards/CardDashboardSurface.tsx";
 import { DataGridLens } from "../lenses/datagrid/DataGridLens.tsx";
 import { DataGridSurface } from "../lenses/datagrid/DataGridSurface.tsx";
+import { KanbanBoardSurface } from "../lenses/kanban/KanbanBoardSurface.tsx";
+import { KanbanLens } from "../lenses/kanban/KanbanLens.tsx";
 import { PropertiesPanel } from "../lenses/properties/PropertiesPanel.tsx";
+import { SlideDeckLens } from "../lenses/slides/SlideDeckLens.tsx";
 import { RawMarkdownEditor } from "../raw/RawMarkdownEditor.tsx";
 import { ConflictBanner, OrphanedBanner } from "./ConflictBanner.tsx";
 import { DiffModal } from "./DiffModal.tsx";
-import { EmptyLensPlaceholder } from "./EmptyLensPlaceholder.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import type {
@@ -35,7 +48,7 @@ import {
 } from "./theme.ts";
 import type { ThemePreference, ToastMessage } from "./types.ts";
 import { useSessionSync } from "./useSessionSync.ts";
-import { ViewSwitcher } from "./ViewSwitcher.tsx";
+import { ViewSwitcher, type LensAvailability } from "./ViewSwitcher.tsx";
 
 interface ConfirmDialogState {
   title: string;
@@ -283,6 +296,197 @@ export const AppShell: React.FC = () => {
     [handleUpdateUIState]
   );
 
+  const handleUpdateKanbanHeadingLv = useCallback(
+    async (sessionId: string, level: number) => {
+      return handleUpdateUIState(
+        sessionId,
+        new UIStatePatch({
+          kanbanHeadingLv: level
+        })
+      );
+    },
+    [handleUpdateUIState]
+  );
+
+  const handleUpdateCardView = useCallback(
+    async (sessionId: string, sourceKey: string, config: CardViewConfig) => {
+      return handleUpdateUIState(
+        sessionId,
+        new UIStatePatch({
+          cardViews: {
+            [sourceKey]: CardViewConfig.createFrom(config)
+          }
+        })
+      );
+    },
+    [handleUpdateUIState]
+  );
+
+  const handleMoveKanbanTask = useCallback(
+    async (sessionId: string, baseRev: number, req: KanbanMoveRequest) => {
+      try {
+        const updated = await SessionService.MoveKanbanTask(
+          sessionId,
+          baseRev,
+          KanbanMoveRequest.createFrom(req)
+        );
+        if (updated) {
+          sync.applyExternalDTO(updated);
+        }
+        return updated;
+      } catch (err) {
+        showLocalToast(
+          `Lỗi di chuyển thẻ Kanban: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+        return null;
+      }
+    },
+    [showLocalToast, sync]
+  );
+
+  const handleAddKanbanTask = useCallback(
+    async (sessionId: string, baseRev: number, req: KanbanAddTaskRequest) => {
+      try {
+        const updated = await SessionService.AddKanbanTask(
+          sessionId,
+          baseRev,
+          KanbanAddTaskRequest.createFrom(req)
+        );
+        if (updated) {
+          sync.applyExternalDTO(updated);
+        }
+        return updated;
+      } catch (err) {
+        showLocalToast(
+          `Lỗi thêm thẻ Kanban: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+        return null;
+      }
+    },
+    [showLocalToast, sync]
+  );
+
+  const handleAddKanbanColumn = useCallback(
+    async (sessionId: string, baseRev: number, req: KanbanAddColumnRequest) => {
+      try {
+        const updated = await SessionService.AddKanbanColumn(
+          sessionId,
+          baseRev,
+          KanbanAddColumnRequest.createFrom(req)
+        );
+        if (updated) {
+          sync.applyExternalDTO(updated);
+        }
+        return updated;
+      } catch (err) {
+        showLocalToast(
+          `Lỗi thêm cột Kanban: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+        return null;
+      }
+    },
+    [showLocalToast, sync]
+  );
+
+  const handlePatchStructuredSection = useCallback(
+    async (
+      sessionId: string,
+      baseRev: number,
+      req: StructuredSectionPatchRequest
+    ) => {
+      try {
+        const updated = await SessionService.PatchStructuredSection(
+          sessionId,
+          baseRev,
+          StructuredSectionPatchRequest.createFrom(req)
+        );
+        if (updated) {
+          sync.applyExternalDTO(updated);
+        }
+        return updated;
+      } catch (err) {
+        showLocalToast(
+          `Lỗi cập nhật tiểu mục: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+        throw err;
+      }
+    },
+    [showLocalToast, sync]
+  );
+
+  const handleReorderSlides = useCallback(
+    async (sessionId: string, baseRev: number, slideOrder: number[]) => {
+      try {
+        const updated = await SessionService.ReorderSlides(
+          sessionId,
+          baseRev,
+          slideOrder
+        );
+        if (updated) {
+          sync.applyExternalDTO(updated);
+        }
+        return updated;
+      } catch (err) {
+        showLocalToast(
+          `Lỗi sắp xếp slide: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+        return null;
+      }
+    },
+    [showLocalToast, sync]
+  );
+
+  const handleInsertSlide = useCallback(
+    async (sessionId: string, baseRev: number, req: SlideInsertRequest) => {
+      try {
+        const updated = await SessionService.InsertSlide(
+          sessionId,
+          baseRev,
+          SlideInsertRequest.createFrom(req)
+        );
+        if (updated) {
+          sync.applyExternalDTO(updated);
+        }
+        return updated;
+      } catch (err) {
+        showLocalToast(
+          `Lỗi chèn slide: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+        return null;
+      }
+    },
+    [showLocalToast, sync]
+  );
+
+  const handleDeleteSlide = useCallback(
+    async (sessionId: string, baseRev: number, slideIndex: number) => {
+      try {
+        const updated = await SessionService.DeleteSlide(
+          sessionId,
+          baseRev,
+          slideIndex
+        );
+        if (updated) {
+          sync.applyExternalDTO(updated);
+        }
+        return updated;
+      } catch (err) {
+        showLocalToast(
+          `Lỗi xóa slide: ${err instanceof Error ? err.message : String(err)}`,
+          "error"
+        );
+        return null;
+      }
+    },
+    [showLocalToast, sync]
+  );
+
   const handlePasteClipboardImage = useCallback(
     async (sessionId: string, base64Data: string, mimeType: string) => {
       try {
@@ -443,9 +647,9 @@ export const AppShell: React.FC = () => {
   const handleRequestDeleteFile = useCallback(
     (relPath: string, name: string) => {
       setConfirmDialog({
-        title: "Xác nhận xóa vĩnh viễn",
-        message: `File "${name}" (${relPath}) sẽ bị xóa vĩnh viễn khỏi đĩa (không thể hoàn tác nếu chưa commit Git). Bạn có chắc chắn muốn xóa?`,
-        confirmLabel: "Xóa vĩnh viễn",
+        title: "Xác nhận chuyển vào Thùng rác",
+        message: `File "${name}" (${relPath}) sẽ được chuyển vào Thùng rác của hệ điều hành (OS Recycle Bin / Trash). Bạn có thể khôi phục từ Thùng rác nếu cần.`,
+        confirmLabel: "Chuyển vào Thùng rác",
         danger: true,
         onConfirm: async () => {
           setConfirmDialog(null);
@@ -513,6 +717,39 @@ export const AppShell: React.FC = () => {
   }, [handleRedoActive, handleRequestCloseTab, handleSaveActive, handleUndoActive, sync]);
 
   const activeTab = sync.activeTab;
+  const activeDocument = activeTab?.dto.document ?? null;
+  const lensAvailability = useMemo<LensAvailability | undefined>(() => {
+    if (!activeDocument) return undefined;
+    const blocks = activeDocument.Blocks ?? [];
+    const hasTables = blocks.some(
+      (b) => b.Kind === BlockKind.BlockKindTable && b.Table != null
+    );
+    const hasKanbanByLevel = Object.values(activeDocument.KanbanByLevel ?? {}).some(
+      (secs) => Array.isArray(secs) && secs.length > 0
+    );
+    const hasKanbanTasks =
+      (activeDocument.KanbanSections?.length ?? 0) > 0 || hasKanbanByLevel;
+    const hasCardSources =
+      hasTables ||
+      (activeDocument.StructuredSectionGroups ?? []).some(
+        (g) => (g.Sections?.length ?? 0) > 0
+      );
+    const slideCount =
+      (activeDocument.Slides?.length ?? 0) > 0
+        ? activeDocument.Slides.length
+        : blocks.length > 0
+          ? 1
+          : 0;
+    const hasFrontmatter = Boolean(activeDocument.Frontmatter);
+    return {
+      hasTables,
+      hasKanbanTasks,
+      hasCardSources,
+      slideCount,
+      hasFrontmatter
+    };
+  }, [activeDocument]);
+
   const activeHighlight: SurfaceHighlightState =
     activeTab &&
     sync.syncHighlight &&
@@ -598,6 +835,7 @@ export const AppShell: React.FC = () => {
 
           <ViewSwitcher
             activeLens={activeTab?.activeLens ?? LensKind.LensDocument}
+            availability={lensAvailability}
             disabled={!activeTab}
             onSelectLens={(lens) => void handleSelectLens(lens)}
           />
@@ -739,6 +977,12 @@ export const AppShell: React.FC = () => {
               onAppendTemplate={handleAppendTemplate}
               onPatchFrontmatter={handlePatchFrontmatter}
               onPatchTable={handlePatchTable}
+              onMoveKanbanTask={handleMoveKanbanTask}
+              onAddKanbanTask={handleAddKanbanTask}
+              onAddKanbanColumn={handleAddKanbanColumn}
+              onPatchStructuredSection={handlePatchStructuredSection}
+              onUpdateKanbanHeadingLv={handleUpdateKanbanHeadingLv}
+              onUpdateCardView={handleUpdateCardView}
               onUpdateUIState={handleUpdateUIState}
               onPasteClipboardImage={handlePasteClipboardImage}
               renderPropertiesPanel={(slotProps) => (
@@ -751,6 +995,64 @@ export const AppShell: React.FC = () => {
                   mode="inline"
                 />
               )}
+              renderInlineCards={(slotProps) => (
+                <CardDashboardSurface
+                  ref={slotProps.surfaceRef}
+                  mode="inline"
+                  scopeSourceKey={slotProps.sourceKey}
+                  sessionId={slotProps.sessionId}
+                  revision={slotProps.revision}
+                  document={slotProps.document}
+                  cardViews={slotProps.cardViews}
+                  readOnly={slotProps.readOnly}
+                  highlight={slotProps.highlight}
+                  onPatchTable={slotProps.onPatchTable}
+                  onPatchStructuredSection={slotProps.onPatchStructuredSection}
+                  onUpdateCardView={slotProps.onUpdateCardView}
+                  onAppendTemplate={slotProps.onAppendTemplate}
+                />
+              )}
+              renderInlineKanban={(slotProps) => (
+                <KanbanBoardSurface
+                  ref={slotProps.surfaceRef}
+                  mode="inline"
+                  sessionId={slotProps.sessionId}
+                  revision={slotProps.revision}
+                  document={slotProps.document}
+                  kanbanHeadingLv={slotProps.kanbanHeadingLv}
+                  scopeAnchorHeadingId={slotProps.scopeAnchorHeadingId}
+                  readOnly={slotProps.readOnly}
+                  highlight={slotProps.highlight}
+                  onMoveKanbanTask={slotProps.onMoveKanbanTask}
+                  onAddKanbanTask={slotProps.onAddKanbanTask}
+                  onAddKanbanColumn={slotProps.onAddKanbanColumn}
+                  onToggleTask={slotProps.onToggleTask}
+                  onReplaceBlockMarkdown={slotProps.onReplaceBlockMarkdown}
+                  onUpdateKanbanHeadingLv={slotProps.onUpdateKanbanHeadingLv}
+                />
+              )}
+            />
+          ) : activeTab.activeLens === LensKind.LensKanban ? (
+            <KanbanLens
+              ref={(handle) => {
+                activeSurfaceRef.current = handle;
+              }}
+              sessionId={activeTab.sessionId}
+              revision={activeTab.dto.revision}
+              document={activeTab.dto.document}
+              uiState={activeTab.dto.uiState}
+              readOnly={Boolean(activeTab.dto.conflict?.active)}
+              highlight={activeHighlight}
+              onMoveKanbanTask={handleMoveKanbanTask}
+              onAddKanbanTask={handleAddKanbanTask}
+              onAddKanbanColumn={handleAddKanbanColumn}
+              onToggleTask={handleToggleTask}
+              onReplaceBlockMarkdown={handleReplaceBlockMarkdown}
+              onUpdateKanbanHeadingLv={handleUpdateKanbanHeadingLv}
+              onAppendTemplate={handleAppendTemplate}
+              onReturnToDocument={() =>
+                void handleSelectLens(LensKind.LensDocument)
+              }
             />
           ) : activeTab.activeLens === LensKind.LensDataGrid ? (
             <DataGridLens
@@ -770,12 +1072,84 @@ export const AppShell: React.FC = () => {
                 void handleSelectLens(LensKind.LensDocument)
               }
             />
+          ) : activeTab.activeLens === LensKind.LensCards ? (
+            <CardDashboardLens
+              ref={(handle) => {
+                activeSurfaceRef.current = handle;
+              }}
+              sessionId={activeTab.sessionId}
+              revision={activeTab.dto.revision}
+              document={activeTab.dto.document}
+              uiState={activeTab.dto.uiState}
+              readOnly={Boolean(activeTab.dto.conflict?.active)}
+              highlight={activeHighlight}
+              onPatchTable={handlePatchTable}
+              onPatchStructuredSection={handlePatchStructuredSection}
+              onUpdateCardView={handleUpdateCardView}
+              onAppendTemplate={handleAppendTemplate}
+              onReturnToDocument={() =>
+                void handleSelectLens(LensKind.LensDocument)
+              }
+            />
+          ) : activeTab.activeLens === LensKind.LensSlides ? (
+            <SlideDeckLens
+              ref={(handle) => {
+                activeSurfaceRef.current = handle;
+              }}
+              sessionId={activeTab.sessionId}
+              revision={activeTab.dto.revision}
+              document={activeTab.dto.document}
+              uiState={activeTab.dto.uiState}
+              readOnly={Boolean(activeTab.dto.conflict?.active)}
+              highlight={activeHighlight}
+              onReorderSlides={handleReorderSlides}
+              onInsertSlide={handleInsertSlide}
+              onDeleteSlide={handleDeleteSlide}
+              onReplaceBlockMarkdown={handleReplaceBlockMarkdown}
+              onToggleTask={handleToggleTask}
+              onChangeAlertType={handleChangeAlertType}
+              onAppendTemplate={handleAppendTemplate}
+              onReturnToDocument={() =>
+                void handleSelectLens(LensKind.LensDocument)
+              }
+            />
           ) : (
-            <EmptyLensPlaceholder
-              lens={activeTab.activeLens}
-              fileName={activeTab.dto.fileName}
-              onReturnToDocument={() => void handleSelectLens(LensKind.LensDocument)}
-              onReturnToRaw={() => void handleSelectLens(LensKind.LensRaw)}
+            <DocumentEditor
+              ref={(handle) => {
+                activeSurfaceRef.current = handle;
+              }}
+              sessionId={activeTab.sessionId}
+              revision={activeTab.dto.revision}
+              document={activeTab.dto.document}
+              uiState={activeTab.dto.uiState}
+              readOnly={Boolean(activeTab.dto.conflict?.active)}
+              highlight={activeHighlight}
+              isLargeFile={activeTab.dto.isLargeFile}
+              onSwitchToRaw={() => void handleSelectLens(LensKind.LensRaw)}
+              onReplaceBlockMarkdown={handleReplaceBlockMarkdown}
+              onToggleTask={handleToggleTask}
+              onChangeAlertType={handleChangeAlertType}
+              onAppendTemplate={handleAppendTemplate}
+              onPatchFrontmatter={handlePatchFrontmatter}
+              onPatchTable={handlePatchTable}
+              onMoveKanbanTask={handleMoveKanbanTask}
+              onAddKanbanTask={handleAddKanbanTask}
+              onAddKanbanColumn={handleAddKanbanColumn}
+              onPatchStructuredSection={handlePatchStructuredSection}
+              onUpdateKanbanHeadingLv={handleUpdateKanbanHeadingLv}
+              onUpdateCardView={handleUpdateCardView}
+              onUpdateUIState={handleUpdateUIState}
+              onPasteClipboardImage={handlePasteClipboardImage}
+              renderPropertiesPanel={(slotProps) => (
+                <PropertiesPanel ref={slotProps.surfaceRef} {...slotProps} />
+              )}
+              renderInlineDataGrid={(slotProps) => (
+                <DataGridSurface
+                  ref={slotProps.surfaceRef}
+                  {...slotProps}
+                  mode="inline"
+                />
+              )}
             />
           )}
         </main>

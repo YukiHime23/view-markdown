@@ -1,4 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@wailsio/runtime", () => ({
+  Create: {
+    Any: (v: unknown) => v,
+    Array: () => (v: unknown) => v ?? [],
+    Map: () => (v: unknown) => v ?? {},
+    Nullable: () => (v: unknown) => v ?? null
+  }
+}));
 import {
   TableAlign,
   TableBlock

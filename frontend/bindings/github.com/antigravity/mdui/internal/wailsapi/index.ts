@@ -13,7 +13,12 @@ export {
 export {
     FrontmatterEntryDTO,
     FrontmatterPatchRequest,
+    KanbanAddColumnRequest,
+    KanbanAddTaskRequest,
+    KanbanMoveRequest,
+    SlideInsertRequest,
     SplitWindowRequest,
+    StructuredSectionPatchRequest,
     TablePatchRequest,
     WindowBootstrapDTO
 } from "./models.js";

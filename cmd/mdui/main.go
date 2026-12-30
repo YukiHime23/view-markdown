@@ -243,6 +243,10 @@ func runSmokeCheck(ctx context.Context, cfg *config.Config, logger *slog.Logger)
 		return fmt.Errorf("dual-subscriber live sync verification: %w", err)
 	}
 
+	if err := verifyFiveLensPipeline(ctx, cfg, mgr, broadcaster); err != nil {
+		return fmt.Errorf("five-lens pipeline verification: %w", err)
+	}
+
 	if err := verifyAssetHandlerLoopback(ctx, cfg, mgr); err != nil {
 		return fmt.Errorf("assetserver loopback verification: %w", err)
 	}
@@ -291,6 +295,7 @@ func runSmokeCheck(ctx context.Context, cfg *config.Config, logger *slog.Logger)
 	fmt.Println("AssetLoopbackCheck: 200 OK (valid png), 403 Forbidden (../../../../etc/passwd)")
 	fmt.Println("WorkspaceRootAssetCheck: 200 OK (../shared/pic.png), 403 Forbidden (../../../../etc/passwd)")
 	fmt.Println("DualSubscriberLiveSync: PASS (SubscriberCount=2, PatchTableOp -> session:updated, clean close)")
+	fmt.Println("FiveLensPipelineCheck: PASS (5 surgical ops, dual-subscriber sync, EC-01, EC-02, SQLite 002 CardViews round-trip)")
 
 	keys := make([]string, 0, len(cfg.Sources))
 	for k := range cfg.Sources {
@@ -465,6 +470,401 @@ func verifyDualSubscriberLiveSync(ctx context.Context, cfg *config.Config, mgr *
 	if err := mgr.CloseSubscriber(ctx, dto2.SessionID, "smoke-win-2"); err != nil {
 		return fmt.Errorf("close smoke-win-2: %w", err)
 	}
+	return nil
+}
+
+const fiveLensSmokeFixture = "---\n" +
+	"# Metadata chung cho E2E 5 Lenses\n" +
+	"title: \"Tài liệu E2E 5 Lenses (mdui)\"\n" +
+	"author: Antigravity # keep-yaml-comment\n" +
+	"tags:\n" +
+	"  - markdown\n" +
+	"  - kanban\n" +
+	"  - vietnamese\n" +
+	"version: 1\n" +
+	"---\n\n" +
+	"# Kiểm thử 5 Lenses E2E\n\n" +
+	"Văn bản NFC: **Tiếng Việt có dấu** (Đà Nẵng, phở bò), NFD: Tie\u0302\u0301ng Vie\u0323\u0302t, và Emoji ZWJ 👨‍👩‍👧‍👦.\n\n" +
+	"> [!NOTE]\n" +
+	"> Ghi chú GitHub Alert để kiểm tra passthrough & preservation.\n\n" +
+	"```mermaid\n" +
+	"flowchart LR\n" +
+	"  A[Markdown] --> B[5 Lenses]\n" +
+	"```\n\n" +
+	"$$\n" +
+	"E = mc^2\n" +
+	"$$\n\n" +
+	"<details>\n" +
+	"<summary>Chi tiết HTML thô</summary>\n" +
+	"Nội dung HTML `<details>` được bảo toàn nguyên vẹn.\n" +
+	"</details>\n\n" +
+	"| Task | Owner | Status |\n" +
+	"| :--- | :--- | :---: |\n" +
+	"| Core Parser | Backend | Ready |\n" +
+	"| Shell UI | Frontend | Pending |\n\n" +
+	"## Todo\n\n" +
+	"Ghi chú đầu cột Todo (EC-01).\n\n" +
+	"- [ ] Chuẩn hóa dữ liệu NFC/NFD và 👨‍👩‍👧‍👦\n" +
+	"  - [ ] Kiểm tra sub-task cấp 2\n" +
+	"- [x] Khởi tạo schema SQLite 002\n\n" +
+	"Ghi chú chân cột Todo (EC-01).\n\n" +
+	"## Doing\n\n" +
+	"Ghi chú đầu cột Doing (EC-01).\n\n" +
+	"- [ ] Tích hợp 5 Lenses đồng bộ RAM\n\n" +
+	"Ghi chú chân cột Doing (EC-01).\n\n" +
+	"---\n\n" +
+	"## Modules\n\n" +
+	"### Backend Core\n\n" +
+	"- **Owner**: Backend\n" +
+	"- **Status**: Active\n\n" +
+	"Xử lý `mdscan` và `mdpatch` thuần Go.\n\n" +
+	"### Frontend Shell\n\n" +
+	"- **Owner**: Frontend\n" +
+	"- **Status**: Ready\n\n" +
+	"Giao diện Wails v3 & React 19 không chứa ByteRange.\n\n" +
+	"---\n\n" +
+	"Slide Setext H2\n" +
+	"---\n\n" +
+	"Kiểm tra `EC-02` với fenced `---` bên dưới:\n\n" +
+	"```markdown\n" +
+	"---\n" +
+	"fenced_dash: true\n" +
+	"---\n" +
+	"```\n"
+
+func verifyFiveLensPipeline(ctx context.Context, _ *config.Config, mgr *session.DocumentSessionManager, broadcaster *smokeBroadcaster) error {
+	tmpDir, err := os.MkdirTemp("", "mdui-smoke-5lens-*")
+	if err != nil {
+		return fmt.Errorf("create temp 5-lens dir: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	docPath := filepath.Join(tmpDir, "sample-5lenses-e2e.md")
+	if err := os.WriteFile(docPath, []byte(fiveLensSmokeFixture), 0o644); err != nil {
+		return fmt.Errorf("write temp 5-lens fixture: %w", err)
+	}
+
+	dto1, err := mgr.Open(ctx, docPath, "smoke-5l-win-1")
+	if err != nil {
+		return fmt.Errorf("open smoke-5l-win-1: %w", err)
+	}
+	closedWin1 := false
+	defer func() {
+		if !closedWin1 {
+			_ = mgr.CloseSubscriber(context.Background(), dto1.SessionID, "smoke-5l-win-1")
+		}
+	}()
+
+	dto2, err := mgr.Open(ctx, docPath, "smoke-5l-win-2")
+	if err != nil {
+		return fmt.Errorf("open smoke-5l-win-2: %w", err)
+	}
+	closedWin2 := false
+	defer func() {
+		if !closedWin2 {
+			_ = mgr.CloseSubscriber(context.Background(), dto2.SessionID, "smoke-5l-win-2")
+		}
+	}()
+
+	if dto2.SessionID != dto1.SessionID {
+		return fmt.Errorf("expected shared session id, got %q vs %q", dto1.SessionID, dto2.SessionID)
+	}
+	if dto2.SubscriberCount != 2 {
+		return fmt.Errorf("expected SubscriberCount == 2, got %d", dto2.SubscriberCount)
+	}
+
+	// Simulate independent per-window local activeLens plus persisted sidecar ActiveLens.
+	win1LocalLens := sidecar.LensKanban
+	win2LocalLens := sidecar.LensSlides
+	persistedLens := sidecar.LensCards
+	if _, err := mgr.UpdateUIState(ctx, dto1.SessionID, sidecar.UIStatePatch{
+		ActiveLens: &persistedLens,
+	}); err != nil {
+		return fmt.Errorf("set initial ActiveLens: %w", err)
+	}
+
+	curDTO := dto2
+	applyAndVerifySync := func(stepName string, op mdpatch.MutationOp) error {
+		broadcaster.startRecording()
+		defer broadcaster.stopRecording()
+
+		nextDTO, err := mgr.ApplyMutation(ctx, curDTO.SessionID, curDTO.Revision, op)
+		if err != nil {
+			return fmt.Errorf("%s failed: %w", stepName, err)
+		}
+		if nextDTO.Revision != curDTO.Revision+1 {
+			return fmt.Errorf("%s expected revision %d, got %d", stepName, curDTO.Revision+1, nextDTO.Revision)
+		}
+
+		eventsAfter := broadcaster.snapshot()
+		var matched *session.SessionEvent
+		for i := range eventsAfter {
+			ev := &eventsAfter[i]
+			if ev.EventName == "session:updated" && ev.SessionID == curDTO.SessionID && ev.Revision == nextDTO.Revision {
+				matched = ev
+				break
+			}
+		}
+		if matched == nil {
+			return fmt.Errorf("%s missing session:updated event rev=%d", stepName, nextDTO.Revision)
+		}
+		evDTO, ok := matched.Payload.(*session.SessionViewDTO)
+		if !ok || evDTO == nil {
+			return fmt.Errorf("%s unexpected session:updated payload type %T", stepName, matched.Payload)
+		}
+		if evDTO.UIState.ActiveLens != persistedLens {
+			return fmt.Errorf("%s clobbered UIState.ActiveLens: got %q want %q", stepName, evDTO.UIState.ActiveLens, persistedLens)
+		}
+		if win1LocalLens != sidecar.LensKanban || win2LocalLens != sidecar.LensSlides {
+			return fmt.Errorf("%s clobbered window local activeLens", stepName)
+		}
+
+		curDTO = nextDTO
+		return nil
+	}
+
+	// 1. Lens 1 / Frontmatter: PatchFrontmatterOp preserving YAML # comments
+	if err := applyAndVerifySync("PatchFrontmatterOp", mdpatch.PatchFrontmatterOp{
+		Upserts: []mdpatch.FrontmatterEntry{
+			{Key: "version", Value: 2},
+			{Key: "smokeStatus", Value: "verified"},
+		},
+	}); err != nil {
+		return err
+	}
+	if !strings.Contains(curDTO.RawMarkdown, "# Metadata chung cho E2E 5 Lenses") ||
+		!strings.Contains(curDTO.RawMarkdown, "# keep-yaml-comment") ||
+		!strings.Contains(curDTO.RawMarkdown, "smokeStatus: verified") {
+		return errors.New("PatchFrontmatterOp failed to preserve YAML # comments or apply upsert")
+	}
+
+	// 2. Lens 2 / DataGrid: PatchTableOp cell edit
+	tblBlk := findFirstTableBlock(curDTO.Document)
+	if tblBlk == nil || tblBlk.Table == nil || len(tblBlk.Table.Rows) < 2 || len(tblBlk.Table.Headers) < 3 {
+		return errors.New("5-lens fixture missing expected GFM table")
+	}
+	if err := applyAndVerifySync("PatchTableOp", mdpatch.PatchTableOp{
+		BlockID: tblBlk.ID,
+		CellEdits: []mdpatch.TableCellEdit{
+			{Row: 1, Col: 2, Value: "Done"},
+		},
+	}); err != nil {
+		return err
+	}
+	updatedTbl := findFirstTableBlock(curDTO.Document)
+	if updatedTbl == nil || updatedTbl.Table == nil || updatedTbl.Table.Rows[1][2] != "Done" {
+		return errors.New("PatchTableOp cell edit did not update table row")
+	}
+
+	// 3. Lens 3 / Kanban: MoveKanbanTaskOp preserving EC-01 header/footer notes
+	kanbanH2 := curDTO.Document.KanbanByLevel[2]
+	if len(kanbanH2) < 2 {
+		return fmt.Errorf("expected at least 2 H2 Kanban columns, got %d", len(kanbanH2))
+	}
+	var todoSec, doingSec *mdscan.KanbanSection
+	for i := range kanbanH2 {
+		switch kanbanH2[i].Title {
+		case "Todo":
+			todoSec = &kanbanH2[i]
+		case "Doing":
+			doingSec = &kanbanH2[i]
+		}
+	}
+	if todoSec == nil || doingSec == nil {
+		return errors.New("missing Todo or Doing Kanban columns")
+	}
+	if len(todoSec.TaskIDs) < 2 || len(todoSec.HeaderNoteIDs) == 0 || len(todoSec.FooterNoteIDs) == 0 ||
+		len(doingSec.HeaderNoteIDs) == 0 || len(doingSec.FooterNoteIDs) == 0 {
+		return errors.New("Kanban columns missing expected tasks or EC-01 header/footer notes")
+	}
+	if err := applyAndVerifySync("MoveKanbanTaskOp", mdpatch.MoveKanbanTaskOp{
+		TaskBlockID:          todoSec.TaskIDs[0],
+		TargetHeadingBlockID: doingSec.HeadingBlockID,
+		TargetIndex:          0,
+		HeadingLevel:         2,
+	}); err != nil {
+		return err
+	}
+	afterKanban := curDTO.Document.KanbanByLevel[2]
+	var todoAfter, doingAfter *mdscan.KanbanSection
+	for i := range afterKanban {
+		switch afterKanban[i].Title {
+		case "Todo":
+			todoAfter = &afterKanban[i]
+		case "Doing":
+			doingAfter = &afterKanban[i]
+		}
+	}
+	if todoAfter == nil || doingAfter == nil || len(todoAfter.TaskIDs) != 1 || len(doingAfter.TaskIDs) != 2 {
+		return errors.New("MoveKanbanTaskOp did not move task cleanly from Todo to Doing")
+	}
+	if len(todoAfter.HeaderNoteIDs) == 0 || len(todoAfter.FooterNoteIDs) == 0 ||
+		len(doingAfter.HeaderNoteIDs) == 0 || len(doingAfter.FooterNoteIDs) == 0 {
+		return errors.New("MoveKanbanTaskOp dropped EC-01 HeaderNoteIDs or FooterNoteIDs")
+	}
+	for _, note := range []string{
+		"Ghi chú đầu cột Todo (EC-01).",
+		"Ghi chú chân cột Todo (EC-01).",
+		"Ghi chú đầu cột Doing (EC-01).",
+		"Ghi chú chân cột Doing (EC-01).",
+		"Kiểm tra sub-task cấp 2",
+	} {
+		if !strings.Contains(curDTO.RawMarkdown, note) {
+			return fmt.Errorf("MoveKanbanTaskOp lost expected content %q", note)
+		}
+	}
+
+	// 4. Lens 4 / Cards: PatchStructuredSectionOp preserving BoldKey & untouched siblings
+	if len(curDTO.Document.StructuredSectionGroups) == 0 || len(curDTO.Document.StructuredSectionGroups[0].Sections) < 2 {
+		return errors.New("5-lens fixture missing StructuredSectionGroups with >= 2 sibling sections")
+	}
+	targetSec := curDTO.Document.StructuredSectionGroups[0].Sections[0]
+	patchedTitle := "Backend Core (Patched)"
+	patchedKVs := []mdpatch.SectionKeyValueEntry{
+		{Key: "Owner", Value: "Backend"},
+		{Key: "Status", Value: "Verified"},
+	}
+	patchedBody := "Đã vá section Lens 4 với **BoldKey** bảo toàn."
+	if err := applyAndVerifySync("PatchStructuredSectionOp", mdpatch.PatchStructuredSectionOp{
+		HeadingBlockID: targetSec.HeadingBlockID,
+		Title:          &patchedTitle,
+		KeyValues:      &patchedKVs,
+		BodyMarkdown:   &patchedBody,
+	}); err != nil {
+		return err
+	}
+	if curDTO.Document.StructuredSectionGroups[0].Sections[0].Title != patchedTitle {
+		return errors.New("PatchStructuredSectionOp did not update section title")
+	}
+	if !strings.Contains(curDTO.RawMarkdown, "- **Owner**: Backend") ||
+		!strings.Contains(curDTO.RawMarkdown, "- **Status**: Verified") ||
+		!strings.Contains(curDTO.RawMarkdown, "### Frontend Shell") ||
+		!strings.Contains(curDTO.RawMarkdown, "- **Owner**: Frontend") ||
+		!strings.Contains(curDTO.RawMarkdown, "Giao diện Wails v3 & React 19 không chứa ByteRange.") {
+		return errors.New("PatchStructuredSectionOp failed to preserve BoldKey or untouched sibling section")
+	}
+
+	// 5. Lens 5 / Slides: ReorderSlidesOp preserving EC-02 Setext H2, fenced ---, YAML Frontmatter
+	if len(curDTO.Document.Slides) != 3 {
+		return fmt.Errorf("expected 3 slides, got %d", len(curDTO.Document.Slides))
+	}
+	if err := applyAndVerifySync("ReorderSlidesOp", mdpatch.ReorderSlidesOp{
+		SlideOrder: []int{2, 0, 1},
+	}); err != nil {
+		return err
+	}
+	if len(curDTO.Document.Slides) != 3 ||
+		curDTO.Document.Slides[0].Title != "Slide Setext H2" ||
+		curDTO.Document.Slides[1].Title != "Kiểm thử 5 Lenses E2E" ||
+		curDTO.Document.Slides[2].Title != "Modules" {
+		return fmt.Errorf("ReorderSlidesOp produced unexpected slide order: %+v", curDTO.Document.Slides)
+	}
+
+	// Verify EC-02 & rich content preservation across all 5 ops
+	if curDTO.Document.Frontmatter == nil || !curDTO.Document.Frontmatter.Valid ||
+		!strings.Contains(curDTO.RawMarkdown, "# keep-yaml-comment") {
+		return errors.New("ReorderSlidesOp corrupted YAML Frontmatter")
+	}
+	foundSetext := false
+	foundFencedDash := false
+	foundAlert := false
+	foundMermaid := false
+	foundMath := false
+	for i := range curDTO.Document.Blocks {
+		b := &curDTO.Document.Blocks[i]
+		if b.Kind == mdscan.BlockKindHeading && b.Heading != nil && b.Heading.Setext && b.Heading.Text == "Slide Setext H2" {
+			foundSetext = true
+		}
+		if b.Kind == mdscan.BlockKindCodeBlock && b.Code != nil && b.Code.Language == "markdown" && strings.Contains(b.Code.Content, "---") {
+			foundFencedDash = true
+		}
+		if b.Kind == mdscan.BlockKindAlert {
+			foundAlert = true
+		}
+		if b.Kind == mdscan.BlockKindCodeBlock && b.Code != nil && b.Code.IsMermaid {
+			foundMermaid = true
+		}
+		if b.Kind == mdscan.BlockKindMathBlock {
+			foundMath = true
+		}
+	}
+	if !foundSetext || !foundFencedDash || !foundAlert || !foundMermaid || !foundMath {
+		return fmt.Errorf("missing preserved rich blocks after 5-lens pipeline: setext=%t fenced=%t alert=%t mermaid=%t math=%t",
+			foundSetext, foundFencedDash, foundAlert, foundMermaid, foundMath)
+	}
+	for _, mustKeep := range []string{
+		"**Tiếng Việt có dấu**",
+		"Tie\u0302\u0301ng Vie\u0323\u0302t",
+		"👨‍👩‍👧‍👦",
+		"<details>",
+	} {
+		if !strings.Contains(curDTO.RawMarkdown, mustKeep) {
+			return fmt.Errorf("5-lens pipeline lost %q", mustKeep)
+		}
+	}
+
+	// Verify Save + SQLite 002 CardViews & KanbanHeadingLv round-trip
+	saveReceipt, err := mgr.Save(ctx, curDTO.SessionID)
+	if err != nil {
+		return fmt.Errorf("save 5-lens session: %w", err)
+	}
+	if saveReceipt.Revision != curDTO.Revision {
+		return fmt.Errorf("save revision mismatch: got %d want %d", saveReceipt.Revision, curDTO.Revision)
+	}
+	diskBytes, err := os.ReadFile(docPath)
+	if err != nil {
+		return fmt.Errorf("read saved 5-lens file: %w", err)
+	}
+	if string(diskBytes) != curDTO.RawMarkdown {
+		return errors.New("saved disk bytes do not match RAM RawMarkdown")
+	}
+
+	lv2 := 2
+	if _, err := mgr.UpdateUIState(ctx, curDTO.SessionID, sidecar.UIStatePatch{
+		KanbanHeadingLv: &lv2,
+		CardViews: map[string]sidecar.CardViewConfig{
+			"sections#0": {
+				SearchQuery: "Backend",
+				AttributeFilters: map[string][]string{
+					"Owner": {"Backend"},
+				},
+			},
+		},
+	}); err != nil {
+		return fmt.Errorf("UpdateUIState CardViews & KanbanHeadingLv: %w", err)
+	}
+
+	if err := mgr.CloseSubscriber(ctx, curDTO.SessionID, "smoke-5l-win-1"); err != nil {
+		return fmt.Errorf("close smoke-5l-win-1: %w", err)
+	}
+	closedWin1 = true
+	if err := mgr.CloseSubscriber(ctx, curDTO.SessionID, "smoke-5l-win-2"); err != nil {
+		return fmt.Errorf("close smoke-5l-win-2: %w", err)
+	}
+	closedWin2 = true
+
+	reopenDTO, err := mgr.Open(ctx, docPath, "smoke-5l-reopen")
+	if err != nil {
+		return fmt.Errorf("reopen 5-lens session: %w", err)
+	}
+	defer func() {
+		_ = mgr.CloseSubscriber(context.Background(), reopenDTO.SessionID, "smoke-5l-reopen")
+	}()
+
+	if reopenDTO.Dirty {
+		return errors.New("reopened saved 5-lens session is unexpectedly dirty")
+	}
+	if reopenDTO.UIState.ActiveLens != persistedLens {
+		return fmt.Errorf("reopen ActiveLens mismatch: got %q want %q", reopenDTO.UIState.ActiveLens, persistedLens)
+	}
+	if reopenDTO.UIState.KanbanHeadingLv != 2 {
+		return fmt.Errorf("reopen KanbanHeadingLv mismatch: got %d want 2", reopenDTO.UIState.KanbanHeadingLv)
+	}
+	cv, ok := reopenDTO.UIState.CardViews["sections#0"]
+	if !ok || cv.SearchQuery != "Backend" || len(cv.AttributeFilters["Owner"]) != 1 || cv.AttributeFilters["Owner"][0] != "Backend" {
+		return fmt.Errorf("reopen SQLite 002 CardViews round-trip mismatch: %+v", reopenDTO.UIState.CardViews)
+	}
+
 	return nil
 }
 

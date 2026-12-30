@@ -10,6 +10,39 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as mdscan$0 from "../mdscan/models.js";
 
 /**
+ * SectionKeyValueEntry represents a single Key: Value entry for PatchStructuredSectionOp.
+ */
+export class SectionKeyValueEntry {
+    "key": string;
+    "value": string;
+
+    /**
+     * nil = preserve section's existing style
+     */
+    "boldKey"?: boolean | null;
+
+    /** Creates a new SectionKeyValueEntry instance. */
+    constructor($$source: Partial<SectionKeyValueEntry> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SectionKeyValueEntry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SectionKeyValueEntry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SectionKeyValueEntry($$parsedSource as Partial<SectionKeyValueEntry>);
+    }
+}
+
+/**
  * TableAlignOp updates the alignment of a single table column.
  */
 export class TableAlignOp {

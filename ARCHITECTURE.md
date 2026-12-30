@@ -150,10 +150,14 @@ Theo nguyên lý thiết kế **Deep Modules**, hệ thống gom độ phức t�
   }
 
   type ParsedDocument struct {
-      Style      FileStyle
-      Frontmatter *FrontmatterBlock       // nil nếu không có YAML ở dòng 1
-      Blocks     []Block                  // DTO có kiểu mạnh (Heading, Paragraph, Table, List, Alert, Code, ThematicBreak, RawHTML...)
-      RangeIndex map[BlockID]ByteRange    // Chỉ giữ ở Go, KHÔNG serialize xuống JS
+      Style                   FileStyle
+      Frontmatter             *FrontmatterBlock        // nil nếu không có YAML ở dòng 1
+      Blocks                  []Block                  // DTO có kiểu mạnh (Heading, Paragraph, Table, List, Alert, Code, ThematicBreak, RawHTML...)
+      KanbanSections          []KanbanSection          // Auto-detected Kanban columns + header/footer notes (EC-01)
+      KanbanByLevel           map[int][]KanbanSection  // Explicit level overrides (H1..H4) cho Lens 3 & Inline Kanban
+      StructuredSectionGroups []StructuredSectionGroup // Sibling heading groups + Key: Value attr list + body (Lens 4)
+      Slides                  []SlideSegment           // Root thematic-break partitions (Lens 5, EC-02)
+      RangeIndex              map[BlockID]ByteRange    // Chỉ giữ ở Go, KHÔNG serialize xuống JS
   }
 
   // Scan là hàm thuần khiết (pure function), không có side-effect I/O.
@@ -181,10 +185,10 @@ Theo nguyên lý thiết kế **Deep Modules**, hệ thống gom độ phức t�
   1. `ReplaceBlockMarkdownOp{BlockID, RawMarkdown}` (dùng cho WYSIWYG block edit, sửa YAML Frontmatter thô, Mermaid/KaTeX code edit).
   2. `PatchFrontmatterOp{Upserts, Deletions}` (dùng cho Lens 1 — thao tác trên cây `gopkg.in/yaml.v3` `yaml.Node` để bảo toàn 100% comment và thứ tự khóa).
   3. `PatchTableOp{BlockID, CellEdits, RowOps, ColOps, AlignmentOps, CommitRowOrder}` (dùng cho Lens 2 & Lens 4 chế độ bảng, bao gồm cam kết thứ tự hàng `CommitRowOrder` nguyên tử).
-  4. `MoveKanbanTaskOp{TaskBlockID, TargetHeadingBlockID, TargetIndex}` & `ToggleTaskOp{TaskBlockID, Checked}` (dùng cho Lens 3 — di chuyển nguyên lát cắt byte gốc của task item kèm toàn bộ cây con thụt lề của nó sang dưới danh sách của Heading đích).
+  4. `MoveKanbanTaskOp{TaskBlockID, TargetHeadingBlockID, TargetIndex, HeadingLevel}`, `AddKanbanTaskOp{TargetHeadingBlockID, Title, TargetIndex, HeadingLevel}`, `AddKanbanColumnOp{AfterHeadingBlockID, Level, Title}`, và `ToggleTaskOp{TaskBlockID, Checked}` (dùng cho Lens 3 & Inline Kanban — di chuyển nguyên lát cắt byte gốc của task item kèm toàn bộ cây con thụt lề của nó sang dưới danh sách của Heading đích, bảo toàn Header/Footer notes `EC-01`).
   5. `PatchAlertTypeOp{BlockID, AlertType}` (chỉ splice token `[!TYPE]` trên GitHub Alert block) & `AppendMarkdownSnippetOp{SnippetMarkdown}` (chèn snippet chuẩn vào cuối file).
-  6. `PatchStructuredSectionOp{HeadingBlockID, Title, KeyValues, BodyMarkdown}` (dùng cho Lens 4 chế độ tiểu mục).
-  7. `ReorderSlidesOp{SlideIndexOrder}`, `InsertSlideOp`, `DeleteSlideOp` (dùng cho Lens 5 — hoán đổi các lát cắt phân đoạn ngăn cách bởi các `ThematicBreak` cấp root).
+  6. `PatchStructuredSectionOp{HeadingBlockID, Title, KeyValues, BodyMarkdown}` (dùng cho Lens 4 chế độ tiểu mục, bảo toàn `BoldKey` và `ListMark`).
+  7. `ReorderSlidesOp{SlideOrder}`, `InsertSlideOp{AfterSlideIndex, ContentMarkdown}`, `DeleteSlideOp{SlideIndex}` (dùng cho Lens 5 — thao tác trên các phân đoạn ngăn cách bởi `ThematicBreak` cấp root, giữ nguyên BOM/YAML Frontmatter và chống biến thành Setext H2 `EC-02`).
   8. `ReplaceFullDocumentOp{RawMarkdown}` (chỉ dùng khi người dùng gõ trực tiếp trong chế độ `Raw Markdown`).
 
 ### 3.3. `internal/fsatomic` — Hệ thống File Nguyên tử & Theo dõi Thay đổi Ngoài
@@ -202,12 +206,13 @@ Theo nguyên lý thiết kế **Deep Modules**, hệ thống gom độ phức t�
 
   type DocumentUIState struct {
       CanonicalPath   string
-      LastContentHash string            // SHA-256 hex để phát hiện drift khi file bị sửa ngoài
-      ActiveLens      LensKind          // wysiwyg | kanban | datagrid | cards | slides | raw
-      SectionLenses   map[string]string // Anchor -> inline lens override
-      KanbanHeadingLv int               // 0 = auto, hoặc 1..6
+      LastContentHash string                    // SHA-256 hex để phát hiện drift khi file bị sửa ngoài
+      ActiveLens      LensKind                  // wysiwyg | kanban | datagrid | cards | slides | raw
+      SectionLenses   map[string]string         // Anchor ("table#0", "kanban#0") -> inline lens override ("datagrid" | "cards" | "kanban")
+      KanbanHeadingLv int                       // 0 = auto, hoặc 1..6
       GridViews       map[string]GridViewConfig // Table anchor -> sort/filter/hidden cols (chỉ ở tầng View)
-      ScratchNotes    []ScratchNote     // Ghi chú nháp UI cá nhân không ghi vào .md
+      CardViews       map[string]CardViewConfig // Card source anchor ("table#0" | "sections#0") -> searchQuery + attributeFilters (chỉ ở tầng View)
+      ScratchNotes    []ScratchNote             // Ghi chú nháp UI cá nhân không ghi vào .md
       UpdatedAt       time.Time
   }
 
@@ -253,6 +258,7 @@ Theo nguyên lý thiết kế **Deep Modules**, hệ thống gom độ phức t�
   - Tra cứu thư mục cha đã xác thực của `sessionID` (và thư mục gốc `WorkspaceRoot` đã đăng ký qua `SessionService.RegisterWorkspaceRoot` nếu đang mở Folder Workspace).
   - Phân giải `target := filepath.Clean(filepath.Join(docDir, relPath))` kết hợp `filepath.EvalSymlinks(target)`. Chỉ cho phép đọc file nếu `target` nằm bên trong `AllowedRoots` của phiên đang mở và có phần mở rộng thuộc danh sách media an toàn (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.avif`, `.bmp`). Với `.svg`, gắn header `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` để triệt tiêu vector thực thi script trong ảnh SVG.
 - **`internal/workspace`**: Quét cây thư mục có tôn trọng danh sách loại trừ; thực hiện `ImportDroppedMedia(sessionDir, assetRelDir, externalFilePaths)` khi nhận `WindowFilesDropped` và `SaveClipboardImage(sessionDir, assetRelDir, imageBytes, ext, now)` (kiểm tra magic bytes PNG/JPEG/WebP/GIF, giới hạn `MaxClipboardImageBytes = 25 MiB`, chống ghi đè bằng `O_CREATE|O_EXCL`) khi dán ảnh Clipboard, trả về chuỗi đường dẫn POSIX tương đối (`./assets/...`).
+  - **OS Recycle Bin / Trash (`TrashMover` seam)**: `DeleteFile(rootDir, relPath)` ủy quyền cho `DeleteFileWithTrash(rootDir, relPath, OSTrashMover{})` sau khi xác thực containment (ngăn chặn xóa ngoài workspace root). Trên Windows, `OSTrashMover` gọi thuần Go `SHFileOperationW` (`shell32.dll` qua `golang.org/x/sys/windows`, `FO_DELETE | FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI`, `CGO_ENABLED=0`); trên macOS di chuyển an toàn vào `~/.Trash`; trên Linux tuân theo chuẩn FreeDesktop Trash (`$XDG_DATA_HOME/Trash`). Đơn vị kiểm thử có thể inject mock `TrashMover` để tránh làm bẩn Thùng rác của máy chủ.
 
 ### 3.7. `internal/wailsapi` — Lớp Dịch vụ Typed RPC & Event Bus (Wails v3)
 - **`SessionService`**:
@@ -263,10 +269,17 @@ Theo nguyên lý thiết kế **Deep Modules**, hệ thống gom độ phức t�
     - `PatchFrontmatter(ctx, sessionID, baseRev, req FrontmatterPatchRequest)` (hỗ trợ `string`, `number`, `bool`, `date`, `list`, `raw_yaml`, `null`)
     - `PatchTable(ctx, sessionID, baseRev, req TablePatchRequest)` (`cellEdits`, `rowOps`, `colOps`, `alignmentOps`, `commitRowOrder`)
     - `ToggleTask(ctx, sessionID, baseRev, taskBlockID, checked)`
+    - `MoveKanbanTask(ctx, sessionID, baseRev, req KanbanMoveRequest)`
+    - `AddKanbanTask(ctx, sessionID, baseRev, req KanbanAddTaskRequest)`
+    - `AddKanbanColumn(ctx, sessionID, baseRev, req KanbanAddColumnRequest)`
+    - `PatchStructuredSection(ctx, sessionID, baseRev, req StructuredSectionPatchRequest)`
+    - `ReorderSlides(ctx, sessionID, baseRev, slideOrder)`
+    - `InsertSlide(ctx, sessionID, baseRev, req SlideInsertRequest)`
+    - `DeleteSlide(ctx, sessionID, baseRev, slideIndex)`
     - `ChangeAlertType(ctx, sessionID, baseRev, blockID, alertType)` (`NOTE` | `TIP` | `IMPORTANT` | `WARNING` | `CAUTION`)
     - `AppendTemplate(ctx, sessionID, baseRev, snippetMarkdown)`
 - **`WorkspaceService`**:
-  - `GetStartupPaths(ctx)`, `OpenWorkspace(ctx, dirPath)`, `GetTree(ctx, rootDir, filter)`, `CreateFile(ctx, rootDir, relPath)`, `RenameFile(ctx, rootDir, oldRelPath, newRelPath)` (phối hợp `SessionPathRelocator` + `sidecar.Relocate`), `DeleteFile(ctx, rootDir, relPath)` (phối hợp `SessionDeleteCoordinator`), `ImportDroppedMedia(ctx, sessionID, externalPaths)`, `PasteClipboardImage(ctx, sessionID, base64Data, mimeType)`, `ListRecent(ctx, limit)`, `PickMarkdownFile(ctx)`, `PickWorkspaceFolder(ctx)`.
+  - `GetStartupPaths(ctx)`, `OpenWorkspace(ctx, dirPath)`, `GetTree(ctx, rootDir, filter)`, `CreateFile(ctx, rootDir, relPath)`, `RenameFile(ctx, rootDir, oldRelPath, newRelPath)` (phối hợp `SessionPathRelocator` + `sidecar.Relocate`), `DeleteFile(ctx, rootDir, relPath)` (phối hợp `SessionDeleteCoordinator` + `workspace.DeleteFileWithTrash` chuyển vào OS Trash), `ImportDroppedMedia(ctx, sessionID, externalPaths)`, `PasteClipboardImage(ctx, sessionID, base64Data, mimeType)`, `ListRecent(ctx, limit)`, `PickMarkdownFile(ctx)`, `PickWorkspaceFolder(ctx)`.
 - **`WindowService`**:
   - `OpenSplitWindow(ctx, req SplitWindowRequest) (string, error)`: Lưu payload khởi tạo idempotent theo `windowID` và mở cửa sổ Wails phụ tại `/?windowId=<id>` với listener `WindowFilesDropped` gắn `TargetWindowID` và `WindowClosing` dọn dẹp qua `WindowSubscriberCleaner`.
   - `GetWindowBootstrap(ctx, windowID) (*WindowBootstrapDTO, error)`: Đọc idempotent cấu hình `CanonicalPath`, `InitialLens`, `WorkspaceRoot` cho cửa sổ phụ (trả `nil` với `"win-main"` hoặc ID không tồn tại).
@@ -330,13 +343,15 @@ sequenceDiagram
 File cơ sở dữ liệu đặt tại `<MDUI_STATE_DIR>/sidecar.sqlite3`, khởi tạo tự động bằng migration nhúng sẵn (`embed.FS`), chạy ở chế độ `WAL` (`Write-Ahead Logging`):
 
 ```sql
+-- 001_init.sql + 002_card_views.sql
 CREATE TABLE IF NOT EXISTS document_ui_states (
-    canonical_path    TEXT PRIMARY KEY,
-    last_content_hash TEXT NOT NULL,
-    active_lens       TEXT NOT NULL DEFAULT 'wysiwyg',
-    kanban_heading_lv INTEGER NOT NULL DEFAULT 0,
+    canonical_path      TEXT PRIMARY KEY,
+    last_content_hash   TEXT NOT NULL,
+    active_lens         TEXT NOT NULL DEFAULT 'wysiwyg',
+    kanban_heading_lv   INTEGER NOT NULL DEFAULT 0,
     section_lenses_json TEXT NOT NULL DEFAULT '{}',
     grid_views_json     TEXT NOT NULL DEFAULT '{}',
+    card_views_json     TEXT NOT NULL DEFAULT '{}', -- Bổ sung ở migration 002_card_views.sql
     updated_at_unix_ms  INTEGER NOT NULL
 );
 
@@ -359,7 +374,7 @@ CREATE TABLE IF NOT EXISTS recent_workspaces (
 );
 ```
 
-- **Cơ chế đối phó lệch dữ liệu (Drift Reconciliation)**: Khi mở file mà `SHA-256(rawBytes) != last_content_hash`, tầng `session` vẫn khôi phục `active_lens` và `kanban_heading_lv`, nhưng chạy bước kiểm chứng schema trên `grid_views_json` và `section_lenses_json` với `ParsedDocument` mới: mọi quy tắc filter/sort tham chiếu đến tên cột đã bị xóa ngoài IDE sẽ được cắt bỏ an toàn trước khi trả DTO xuống Frontend.
+- **Cơ chế đối phó lệch dữ liệu (Drift Reconciliation)**: Khi mở file mà `SHA-256(rawBytes) != last_content_hash`, tầng `session` vẫn khôi phục `active_lens` và `kanban_heading_lv`, nhưng chạy `sidecar.ReconcileWithDocument` trên `grid_views_json`, `card_views_json` (`002_card_views.sql`), và `section_lenses_json` với `DocumentSchema` mới (`Tables` và `SectionAttrs`): mọi quy tắc filter/sort/attribute-filter tham chiếu đến bảng, tiểu mục, hoặc tên cột/thuộc tính đã bị xóa ngoài IDE sẽ được cắt bỏ an toàn (trong khi giữ nguyên `searchQuery` nếu nguồn dữ liệu vẫn còn) trước khi trả DTO xuống Frontend.
 
 ---
 

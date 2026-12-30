@@ -6,7 +6,22 @@ import {
   DocumentUIState,
   LensKind
 } from "../../../bindings/github.com/antigravity/mdui/internal/sidecar/models.js";
-import { FileStyle } from "../../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
+import {
+  Block,
+  BlockKind,
+  FileStyle,
+  HeadingBlock,
+  KanbanSection,
+  ListBlock,
+  ParsedDocument,
+  SectionKeyValue,
+  SlideSegment,
+  StructuredSection,
+  StructuredSectionGroup,
+  TableAlign,
+  TableBlock,
+  TaskItem
+} from "../../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
 import { FileTreeNode } from "../../../bindings/github.com/antigravity/mdui/internal/workspace/models.js";
 import { AppShell } from "../AppShell.tsx";
 
@@ -14,6 +29,20 @@ const mocks = vi.hoisted(() => ({
   eventsOn: vi.fn(() => () => {}),
   openFile: vi.fn(),
   replaceRawMarkdown: vi.fn(),
+  replaceBlockMarkdown: vi.fn(),
+  toggleTask: vi.fn(),
+  changeAlertType: vi.fn(),
+  appendTemplate: vi.fn(),
+  patchFrontmatter: vi.fn(),
+  patchTable: vi.fn(),
+  moveKanbanTask: vi.fn(),
+  addKanbanTask: vi.fn(),
+  addKanbanColumn: vi.fn(),
+  patchStructuredSection: vi.fn(),
+  reorderSlides: vi.fn(),
+  insertSlide: vi.fn(),
+  deleteSlide: vi.fn(),
+  registerWorkspaceRoot: vi.fn().mockResolvedValue(undefined),
   updateUIState: vi.fn(),
   save: vi.fn(),
   setAutoSave: vi.fn(),
@@ -29,6 +58,7 @@ const mocks = vi.hoisted(() => ({
   renameFile: vi.fn(),
   deleteFile: vi.fn(),
   importDroppedMedia: vi.fn(),
+  pasteClipboardImage: vi.fn(),
   pickMarkdownFile: vi.fn(),
   pickWorkspaceFolder: vi.fn()
 }));
@@ -48,6 +78,20 @@ vi.mock("../../../bindings/github.com/antigravity/mdui/internal/wailsapi/index.j
   SessionService: {
     OpenFile: mocks.openFile,
     ReplaceRawMarkdown: mocks.replaceRawMarkdown,
+    ReplaceBlockMarkdown: mocks.replaceBlockMarkdown,
+    ToggleTask: mocks.toggleTask,
+    ChangeAlertType: mocks.changeAlertType,
+    AppendTemplate: mocks.appendTemplate,
+    PatchFrontmatter: mocks.patchFrontmatter,
+    PatchTable: mocks.patchTable,
+    MoveKanbanTask: mocks.moveKanbanTask,
+    AddKanbanTask: mocks.addKanbanTask,
+    AddKanbanColumn: mocks.addKanbanColumn,
+    PatchStructuredSection: mocks.patchStructuredSection,
+    ReorderSlides: mocks.reorderSlides,
+    InsertSlide: mocks.insertSlide,
+    DeleteSlide: mocks.deleteSlide,
+    RegisterWorkspaceRoot: mocks.registerWorkspaceRoot,
     UpdateUIState: mocks.updateUIState,
     Save: mocks.save,
     SetAutoSave: mocks.setAutoSave,
@@ -65,10 +109,87 @@ vi.mock("../../../bindings/github.com/antigravity/mdui/internal/wailsapi/index.j
     RenameFile: mocks.renameFile,
     DeleteFile: mocks.deleteFile,
     ImportDroppedMedia: mocks.importDroppedMedia,
+    PasteClipboardImage: mocks.pasteClipboardImage,
     PickMarkdownFile: mocks.pickMarkdownFile,
     PickWorkspaceFolder: mocks.pickWorkspaceFolder
+  },
+  WindowService: {
+    GetWindowBootstrap: vi.fn().mockResolvedValue(null),
+    OpenSplitWindow: vi.fn().mockResolvedValue("win-2")
   }
 }));
+
+function buildRich5LensDocument(): ParsedDocument {
+  const hTodo = new Block({
+    ID: "h-todo",
+    Kind: BlockKind.BlockKindHeading,
+    RawMarkdown: "## Todo",
+    Heading: new HeadingBlock({ Level: 2, Text: "Todo" })
+  });
+  const listTodo = new Block({
+    ID: "l-todo",
+    Kind: BlockKind.BlockKindList,
+    RawMarkdown: "- [ ] Công việc A",
+    List: new ListBlock({
+      HasTasks: true,
+      ListMark: 45,
+      TaskItems: [new TaskItem({ ID: "task-a", Text: "Công việc A", Checked: false })]
+    })
+  });
+  const tbl = new Block({
+    ID: "tbl-0",
+    Kind: BlockKind.BlockKindTable,
+    Table: new TableBlock({
+      Headers: ["Tên", "Trạng thái"],
+      Alignments: [TableAlign.TableAlignNone, TableAlign.TableAlignNone],
+      Rows: [["Mục 1", "Đang làm"]]
+    })
+  });
+  const pNote = new Block({
+    ID: "p-note",
+    Kind: BlockKind.BlockKindParagraph,
+    RawMarkdown: "Đoạn văn gốc"
+  });
+
+  return new ParsedDocument({
+    Style: new FileStyle({ LineEnding: "\n", LFCount: 10 }),
+    Blocks: [hTodo, listTodo, tbl, pNote],
+    KanbanSections: [
+      new KanbanSection({
+        HeadingBlockID: "h-todo",
+        Level: 2,
+        Title: "Todo",
+        TaskIDs: ["task-a"]
+      })
+    ],
+    StructuredSectionGroups: [
+      new StructuredSectionGroup({
+        Anchor: "sections#0",
+        ParentTitle: "Dịch vụ",
+        Level: 3,
+        Sections: [
+          new StructuredSection({
+            HeadingBlockID: "h3-svc",
+            Level: 3,
+            Title: "Auth",
+            AttrListBlockID: "list-svc",
+            KeyValues: [
+              new SectionKeyValue({ Key: "Trạng thái", Value: "Mở", BoldKey: true, ListMark: 45 })
+            ],
+            BodyMarkdown: "Chi tiết"
+          })
+        ]
+      })
+    ],
+    Slides: [
+      new SlideSegment({
+        Index: 0,
+        Title: "Todo",
+        BlockIDs: ["h-todo", "l-todo", "tbl-0", "p-note"]
+      })
+    ]
+  });
+}
 
 describe("AppShell integration", () => {
   beforeEach(() => {
@@ -93,7 +214,7 @@ describe("AppShell integration", () => {
     );
   });
 
-  it("loads startup paths in Document mode and switches across Data Grid and EmptyLensPlaceholder without mutating file", async () => {
+  it("loads startup paths in Document mode and switches across Data Grid and Kanban empty states (EC-06) without mutating file", async () => {
     render(<AppShell />);
 
     await waitFor(() => {
@@ -103,19 +224,97 @@ describe("AppShell integration", () => {
     expect(await screen.findByTestId("document-sheet")).toBeInTheDocument();
     expect(mocks.replaceRawMarkdown).not.toHaveBeenCalled();
 
-    // Switch to Data Grid (implemented in Phase 2; empty state when document has no tables)
+    // Switch to Data Grid (empty state when document has no tables)
     fireEvent.click(screen.getByRole("tab", { name: "Data Grid" }));
     expect(await screen.findByTestId("datagrid-empty-state")).toBeInTheDocument();
     expect(mocks.replaceRawMarkdown).not.toHaveBeenCalled();
 
-    // Switch to Kanban (Phase 3 lens) -> EmptyLensPlaceholder
+    // Switch to Kanban (Phase 3 lens) -> Kanban EmptyLensState (EC-06)
     fireEvent.click(screen.getByRole("tab", { name: "Kanban" }));
-    expect(await screen.findByTestId("empty-lens-placeholder")).toBeInTheDocument();
+    expect(await screen.findByTestId("kanban-empty-state")).toBeInTheDocument();
     expect(mocks.replaceRawMarkdown).not.toHaveBeenCalled();
 
-    // Return to Raw via "Mở Raw Markdown"
-    fireEvent.click(screen.getByRole("button", { name: "Mở Raw Markdown" }));
+    // Switch to Cards -> Cards EmptyLensState (EC-06)
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
+    expect(await screen.findByTestId("cards-empty-state")).toBeInTheDocument();
+    expect(mocks.replaceRawMarkdown).not.toHaveBeenCalled();
+
+    // Switch to Slides -> Slides EmptyLensState (EC-06)
+    fireEvent.click(screen.getByRole("tab", { name: "Slides" }));
+    expect(await screen.findByTestId("slides-empty-state")).toBeInTheDocument();
+    expect(mocks.replaceRawMarkdown).not.toHaveBeenCalled();
+
+    // Switch to Raw
+    fireEvent.click(screen.getByRole("tab", { name: "Raw" }));
     expect(await screen.findByTestId("raw-markdown-editor")).toBeInTheDocument();
+  });
+
+  it("switches across all 6 modes (Document -> Kanban -> Data Grid -> Cards -> Slides -> Raw) flushing pending draft without losing dirty state", async () => {
+    const richDoc = buildRich5LensDocument();
+    const callOrder: string[] = [];
+
+    mocks.openFile.mockResolvedValueOnce(
+      new SessionViewDTO({
+        sessionId: "sess-6l",
+        canonicalPath: "C:/repo/rich.md",
+        fileName: "rich.md",
+        revision: 1,
+        dirty: false,
+        rawMarkdown: "# Rich",
+        document: richDoc,
+        style: new FileStyle({ LineEnding: "\n", LFCount: 10 }),
+        uiState: new DocumentUIState({ activeLens: LensKind.LensDocument })
+      })
+    );
+    mocks.replaceBlockMarkdown.mockImplementationOnce(
+      async (_sid: string, _rev: number, _bid: string, nextMd: string) => {
+        callOrder.push("ReplaceBlockMarkdown");
+        return new SessionViewDTO({
+          sessionId: "sess-6l",
+          canonicalPath: "C:/repo/rich.md",
+          fileName: "rich.md",
+          revision: 2,
+          dirty: true,
+          rawMarkdown: `# Rich\n${nextMd}`,
+          document: richDoc,
+          style: new FileStyle({ LineEnding: "\n", LFCount: 10 }),
+          uiState: new DocumentUIState({ activeLens: LensKind.LensDocument })
+        });
+      }
+    );
+    mocks.updateUIState.mockImplementation(async (_id: string, patch: { activeLens?: LensKind }) => {
+      callOrder.push(`UpdateUIState:${patch.activeLens}`);
+      return new DocumentUIState({ activeLens: patch.activeLens ?? LensKind.LensDocument });
+    });
+
+    render(<AppShell />);
+    expect(await screen.findByTestId("document-sheet")).toBeInTheDocument();
+
+    // Create a pending block edit in DocumentEditor without blurring
+    fireEvent.click(screen.getByText("Đoạn văn gốc"));
+    const textarea = screen.getByLabelText("Chỉnh sửa Markdown khối");
+    fireEvent.change(textarea, { target: { value: "Đoạn văn đã sửa (dirty)" } });
+    expect(mocks.replaceBlockMarkdown).not.toHaveBeenCalled();
+
+    // Switching Document -> Kanban flushes pending edit before changing lens, preserving dirty = true
+    fireEvent.click(screen.getByRole("tab", { name: "Kanban" }));
+    expect(await screen.findByTestId("kanban-lens")).toBeInTheDocument();
+    expect(callOrder[0]).toBe("ReplaceBlockMarkdown");
+    expect(screen.getByTestId("status-save-state")).toHaveTextContent("Chưa lưu *");
+
+    // Continue through Data Grid -> Cards -> Slides -> Raw
+    fireEvent.click(screen.getByRole("tab", { name: "Data Grid" }));
+    expect(await screen.findByTestId("datagrid-lens")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
+    expect(await screen.findByTestId("cards-lens")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Slides" }));
+    expect(await screen.findByTestId("slides-lens")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Raw" }));
+    expect(await screen.findByTestId("raw-markdown-editor")).toBeInTheDocument();
+    expect(screen.getByTestId("status-save-state")).toHaveTextContent("Chưa lưu *");
   });
 
   it("persists theme preference in localStorage and updates data-theme attribute", async () => {
@@ -133,7 +332,7 @@ describe("AppShell integration", () => {
     expect(window.localStorage.getItem("mdui.theme")).toBe("dark");
   });
 
-  it("requires explicit permanent-delete confirmation before calling DeleteFile (Q-04)", async () => {
+  it("requires explicit OS Recycle Bin / Trash confirmation before calling DeleteFile (B4)", async () => {
     mocks.getStartupPaths.mockResolvedValue([]);
     mocks.pickWorkspaceFolder.mockResolvedValue("C:/repo");
     mocks.openWorkspace.mockResolvedValue(
@@ -170,10 +369,10 @@ describe("AppShell integration", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Xóa todo.md" }));
     const dialog = await screen.findByTestId("confirm-dialog");
-    expect(dialog).toHaveTextContent("xóa vĩnh viễn");
+    expect(dialog).toHaveTextContent("Thùng rác");
     expect(mocks.deleteFile).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Xóa vĩnh viễn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chuyển vào Thùng rác" }));
     await waitFor(() => {
       expect(mocks.deleteFile).toHaveBeenCalledWith("C:/repo", "todo.md");
     });

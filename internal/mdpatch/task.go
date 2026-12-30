@@ -3,6 +3,7 @@ package mdpatch
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"github.com/antigravity/mdui/internal/mdscan"
 )
@@ -44,9 +45,27 @@ func applyToggleTask(raw []byte, doc *mdscan.ParsedDocument, op ToggleTaskOp) (P
 	}})
 }
 
+func resolveKanbanSections(doc *mdscan.ParsedDocument, headingLevel int) []mdscan.KanbanSection {
+	if doc == nil {
+		return nil
+	}
+	if headingLevel == 0 {
+		return doc.KanbanSections
+	}
+	if doc.KanbanByLevel != nil {
+		if secs, ok := doc.KanbanByLevel[headingLevel]; ok {
+			return secs
+		}
+	}
+	return mdscan.BuildKanbanSectionsForLevel(doc.Blocks, headingLevel)
+}
+
 func applyMoveKanbanTask(raw []byte, doc *mdscan.ParsedDocument, op MoveKanbanTaskOp) (PatchResult, error) {
 	if doc == nil || op.TaskBlockID == "" || op.TargetHeadingBlockID == "" {
 		return PatchResult{}, ErrBlockNotFound
+	}
+	if op.HeadingLevel < 0 || op.HeadingLevel > 6 {
+		return PatchResult{}, fmt.Errorf("%w: headingLevel %d out of range [0,6]", ErrInvalidArgument, op.HeadingLevel)
 	}
 
 	srcRange, ok := doc.RangeIndex[op.TaskBlockID]
@@ -54,11 +73,13 @@ func applyMoveKanbanTask(raw []byte, doc *mdscan.ParsedDocument, op MoveKanbanTa
 		return PatchResult{}, fmt.Errorf("%w: task %s", ErrBlockNotFound, op.TaskBlockID)
 	}
 
-	// Verify TaskBlockID is a top-level task in doc.KanbanSections.
+	sections := resolveKanbanSections(doc, op.HeadingLevel)
+
+	// Verify TaskBlockID is a top-level task in resolved Kanban sections.
 	srcSecIdx := -1
 	srcTaskIdx := -1
-	for si := range doc.KanbanSections {
-		sec := &doc.KanbanSections[si]
+	for si := range sections {
+		sec := &sections[si]
 		for ti, tid := range sec.TaskIDs {
 			if tid == op.TaskBlockID {
 				srcSecIdx = si
@@ -78,9 +99,9 @@ func applyMoveKanbanTask(raw []byte, doc *mdscan.ParsedDocument, op MoveKanbanTa
 	// boundaries from a valid BlockKindHeading in doc.Blocks.
 	var targetSec *mdscan.KanbanSection
 	targetSecIdx := -1
-	for si := range doc.KanbanSections {
-		if doc.KanbanSections[si].HeadingBlockID == op.TargetHeadingBlockID {
-			targetSec = &doc.KanbanSections[si]
+	for si := range sections {
+		if sections[si].HeadingBlockID == op.TargetHeadingBlockID {
+			targetSec = &sections[si]
 			targetSecIdx = si
 			break
 		}
@@ -208,6 +229,225 @@ func applyMoveKanbanTask(raw []byte, doc *mdscan.ParsedDocument, op MoveKanbanTa
 	}
 
 	return splice(raw, []byteEdit{cutEdit, insEdit})
+}
+
+func applyAddKanbanTask(raw []byte, doc *mdscan.ParsedDocument, op AddKanbanTaskOp) (PatchResult, error) {
+	if doc == nil || op.TargetHeadingBlockID == "" {
+		return PatchResult{}, ErrBlockNotFound
+	}
+	if op.HeadingLevel < 0 || op.HeadingLevel > 6 {
+		return PatchResult{}, fmt.Errorf("%w: headingLevel %d out of range [0,6]", ErrInvalidArgument, op.HeadingLevel)
+	}
+	if strings.ContainsAny(op.Title, "\r\n") {
+		return PatchResult{}, fmt.Errorf("%w: task title must be single-line", ErrInvalidArgument)
+	}
+	title := strings.TrimSpace(op.Title)
+	if title == "" {
+		return PatchResult{}, fmt.Errorf("%w: task title must not be blank", ErrInvalidArgument)
+	}
+
+	sections := resolveKanbanSections(doc, op.HeadingLevel)
+	var targetSec *mdscan.KanbanSection
+	for si := range sections {
+		if sections[si].HeadingBlockID == op.TargetHeadingBlockID {
+			targetSec = &sections[si]
+			break
+		}
+	}
+	if targetSec == nil {
+		synth, err := synthesizeKanbanSection(doc, op.TargetHeadingBlockID)
+		if err != nil {
+			return PatchResult{}, err
+		}
+		targetSec = synth
+	}
+
+	targetTaskCount := len(targetSec.TaskIDs)
+	targetIdx := op.TargetIndex
+	if targetIdx == -1 {
+		targetIdx = targetTaskCount
+	}
+	if targetIdx < 0 || targetIdx > targetTaskCount {
+		return PatchResult{}, fmt.Errorf("%w: target index %d out of range [0,%d]", ErrInvalidTargetIndex, op.TargetIndex, targetTaskCount)
+	}
+
+	mark := doc.Style.PreferredListMark
+	if mark != '-' && mark != '*' && mark != '+' {
+		mark = '-'
+	}
+	if targetTaskCount > 0 {
+		refIdx := targetIdx
+		if refIdx >= targetTaskCount {
+			refIdx = targetTaskCount - 1
+		}
+		if refMark, hasMark := findTaskListMarker(doc, raw, targetSec.TaskIDs[refIdx]); hasMark {
+			mark = refMark
+		}
+	}
+
+	le := lineEndingForDoc(doc)
+	taskBytes := []byte(fmt.Sprintf("%c [ ] %s", mark, title))
+
+	var insPos int
+	var prependLE bool
+	ensureTrailingLE := true
+	trimTrailingLEAtEOF := false
+
+	if targetTaskCount > 0 {
+		if targetIdx < targetTaskCount {
+			targetTaskRange, ok := doc.RangeIndex[targetSec.TaskIDs[targetIdx]]
+			if !ok {
+				return PatchResult{}, fmt.Errorf("%w: target task %s", ErrBlockNotFound, targetSec.TaskIDs[targetIdx])
+			}
+			insPos = targetTaskRange.Start
+		} else {
+			lastTaskRange, ok := doc.RangeIndex[targetSec.TaskIDs[targetTaskCount-1]]
+			if !ok {
+				return PatchResult{}, fmt.Errorf("%w: target task %s", ErrBlockNotFound, targetSec.TaskIDs[targetTaskCount-1])
+			}
+			insPos = lastTaskRange.End
+			if insPos > 0 && raw[insPos-1] != '\n' {
+				prependLE = true
+			}
+			if insPos == len(raw) && !doc.Style.TrailingNewline {
+				ensureTrailingLE = false
+				trimTrailingLEAtEOF = true
+			}
+		}
+	} else {
+		anchorID := targetSec.HeadingBlockID
+		if len(targetSec.HeaderNoteIDs) > 0 {
+			anchorID = targetSec.HeaderNoteIDs[len(targetSec.HeaderNoteIDs)-1]
+		}
+		anchorRange, ok := doc.RangeIndex[anchorID]
+		if !ok {
+			return PatchResult{}, fmt.Errorf("%w: anchor %s", ErrBlockNotFound, anchorID)
+		}
+		insPos = anchorRange.End
+		if !endsWithBlankLine(raw[:insPos]) {
+			prependLE = true
+		}
+		if insPos == len(raw) && !doc.Style.TrailingNewline {
+			ensureTrailingLE = false
+			trimTrailingLEAtEOF = true
+		}
+	}
+
+	var insBuf bytes.Buffer
+	if prependLE {
+		if insPos > 0 && raw[insPos-1] != '\n' {
+			insBuf.WriteString(le)
+		}
+		if targetTaskCount == 0 {
+			insBuf.WriteString(le)
+		}
+	}
+
+	payload := taskBytes
+	if trimTrailingLEAtEOF {
+		payload = trimTrailingLineEnding(payload)
+	} else if ensureTrailingLE && (len(payload) == 0 || payload[len(payload)-1] != '\n') {
+		payload = append(payload, le...)
+	}
+	insBuf.Write(payload)
+
+	return splice(raw, []byteEdit{{
+		Start:       insPos,
+		End:         insPos,
+		Replacement: insBuf.Bytes(),
+	}})
+}
+
+func applyAddKanbanColumn(raw []byte, doc *mdscan.ParsedDocument, op AddKanbanColumnOp) (PatchResult, error) {
+	if doc == nil {
+		return PatchResult{}, ErrBlockNotFound
+	}
+	if strings.ContainsAny(op.Title, "\r\n") {
+		return PatchResult{}, fmt.Errorf("%w: column title must be single-line", ErrInvalidArgument)
+	}
+	title := strings.TrimSpace(op.Title)
+	if title == "" {
+		return PatchResult{}, fmt.Errorf("%w: column title must not be blank", ErrInvalidArgument)
+	}
+
+	level := op.Level
+	if level == 0 {
+		if len(doc.KanbanSections) > 0 && doc.KanbanSections[0].Level >= 1 && doc.KanbanSections[0].Level <= 6 {
+			level = doc.KanbanSections[0].Level
+		} else {
+			level = 2
+		}
+	}
+	if level < 1 || level > 6 {
+		return PatchResult{}, fmt.Errorf("%w: column level %d out of range [1,6]", ErrInvalidArgument, level)
+	}
+
+	headingLine := strings.Repeat("#", level) + " " + title
+	if op.AfterHeadingBlockID == "" {
+		return applyAppendMarkdownSnippet(raw, doc, AppendMarkdownSnippetOp{
+			SnippetMarkdown: headingLine,
+		})
+	}
+
+	afterIdx := -1
+	for i := range doc.Blocks {
+		if doc.Blocks[i].ID == op.AfterHeadingBlockID {
+			afterIdx = i
+			break
+		}
+	}
+	if afterIdx < 0 {
+		return PatchResult{}, fmt.Errorf("%w: heading %s", ErrBlockNotFound, op.AfterHeadingBlockID)
+	}
+	afterBlk := &doc.Blocks[afterIdx]
+	if afterBlk.Kind != mdscan.BlockKindHeading || afterBlk.Heading == nil {
+		return PatchResult{}, fmt.Errorf("%w: %s is not a heading", ErrInvalidBlockKind, op.AfterHeadingBlockID)
+	}
+
+	afterLevel := afterBlk.Heading.Level
+	scopeEnd := afterIdx + 1
+	for scopeEnd < len(doc.Blocks) {
+		nb := &doc.Blocks[scopeEnd]
+		if nb.Kind == mdscan.BlockKindThematicBreak {
+			break
+		}
+		if nb.Kind == mdscan.BlockKindHeading && nb.Heading != nil && nb.Heading.Level <= afterLevel {
+			break
+		}
+		scopeEnd++
+	}
+	lastBlk := &doc.Blocks[scopeEnd-1]
+	lastRange, ok := doc.RangeIndex[lastBlk.ID]
+	if !ok {
+		return PatchResult{}, fmt.Errorf("%w: missing range for %s", ErrBlockNotFound, lastBlk.ID)
+	}
+
+	insPos := lastRange.End
+	if insPos == len(raw) {
+		return applyAppendMarkdownSnippet(raw, doc, AppendMarkdownSnippetOp{
+			SnippetMarkdown: headingLine,
+		})
+	}
+
+	le := lineEndingForDoc(doc)
+	var buf bytes.Buffer
+	if insPos > 0 && raw[insPos-1] != '\n' {
+		buf.WriteString(le)
+	}
+	if !endsWithBlankLine(raw[:insPos]) {
+		buf.WriteString(le)
+	}
+	buf.WriteString(headingLine)
+	buf.WriteString(le)
+	if raw[insPos] != '\n' && raw[insPos] != '\r' {
+		buf.WriteString(le)
+	}
+
+	return splice(raw, []byteEdit{{
+		Start:       insPos,
+		End:         insPos,
+		Replacement: buf.Bytes(),
+	}})
 }
 
 func synthesizeKanbanSection(doc *mdscan.ParsedDocument, headingID mdscan.BlockID) (*mdscan.KanbanSection, error) {

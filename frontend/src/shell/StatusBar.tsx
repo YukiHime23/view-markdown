@@ -60,13 +60,28 @@ function summarizeSidecarViewRules(uiState?: DocumentUIState | null): {
     hiddenCount += cfg.hiddenColumns?.length ?? 0;
   }
 
+  let cardCount = 0;
+  for (const cfg of Object.values(uiState.cardViews ?? {})) {
+    if (!cfg) continue;
+    if ((cfg.searchQuery ?? "").trim() !== "") {
+      cardCount += 1;
+    }
+    for (const vals of Object.values(cfg.attributeFilters ?? {})) {
+      if (vals && vals.length > 0) {
+        cardCount += 1;
+      }
+    }
+  }
+
   const kanbanCount = uiState.kanbanHeadingLv ? 1 : 0;
-  const totalCount = sectionCount + sortCount + filterCount + hiddenCount + kanbanCount;
+  const totalCount =
+    sectionCount + sortCount + filterCount + hiddenCount + cardCount + kanbanCount;
 
   const parts: string[] = [];
   if (sortCount > 0) parts.push(`Sort: ${sortCount}`);
   if (filterCount > 0) parts.push(`Filter: ${filterCount}`);
   if (hiddenCount > 0) parts.push(`Ẩn cột: ${hiddenCount}`);
+  if (cardCount > 0) parts.push(`Cards: ${cardCount}`);
   if (sectionCount > 0) parts.push(`Section: ${sectionCount}`);
   if (kanbanCount > 0) parts.push(`Kanban H${uiState.kanbanHeadingLv}`);
 

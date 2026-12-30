@@ -57,6 +57,7 @@ type WorkspaceService struct {
 	sessionMgr   session.Manager
 	app          *application.App
 	startupPaths []string
+	trash        workspace.TrashMover
 }
 
 // NewWorkspaceService creates a WorkspaceService wired to cfg, store, sessionMgr, and optional dialogs.
@@ -76,7 +77,23 @@ func NewWorkspaceService(
 		sessionMgr:   sessionMgr,
 		dialogs:      dialogs,
 		startupPaths: []string{},
+		trash:        workspace.OSTrashMover{},
 	}
+}
+
+// AttachTrashMover wires a custom workspace.TrashMover (for testing without touching OS Trash).
+// It is a package-level function so Wails binding generation does not expose it to TypeScript.
+func AttachTrashMover(svc *WorkspaceService, mover workspace.TrashMover) {
+	if svc == nil {
+		return
+	}
+	svc.mu.Lock()
+	if mover == nil {
+		svc.trash = workspace.OSTrashMover{}
+	} else {
+		svc.trash = mover
+	}
+	svc.mu.Unlock()
 }
 
 // AttachWorkspaceDeps wires store, sessionMgr, app, and startupPaths into svc after
@@ -241,8 +258,8 @@ func (w *WorkspaceService) RenameFile(ctx context.Context, rootDir string, oldRe
 	return newCanon, nil
 }
 
-// DeleteFile removes relPath inside rootDir, blocking deletion if an open session has
-// unsaved edits and closing clean open sessions before removing the file on disk.
+// DeleteFile moves relPath inside rootDir to the OS Recycle Bin / Trash (or attached TrashMover),
+// blocking deletion if an open session has unsaved edits and closing clean open sessions before removing.
 func (w *WorkspaceService) DeleteFile(ctx context.Context, rootDir string, relPath string) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -251,8 +268,9 @@ func (w *WorkspaceService) DeleteFile(ctx context.Context, rootDir string, relPa
 		return err
 	}
 
+	mover := w.getTrashMover()
 	doDelete := func() error {
-		return workspace.DeleteFile(rootDir, relPath)
+		return workspace.DeleteFileWithTrash(rootDir, relPath, mover)
 	}
 
 	targetPath := resolveContainedRegularFilePath(rootDir, relPath)
@@ -439,6 +457,19 @@ func (w *WorkspaceService) getSessionManager() session.Manager {
 	m := w.sessionMgr
 	w.mu.RUnlock()
 	return m
+}
+
+func (w *WorkspaceService) getTrashMover() workspace.TrashMover {
+	if w == nil {
+		return workspace.OSTrashMover{}
+	}
+	w.mu.RLock()
+	t := w.trash
+	w.mu.RUnlock()
+	if t == nil {
+		return workspace.OSTrashMover{}
+	}
+	return t
 }
 
 func resolveExistingFileCanonicalPath(rootDir string, relPath string) string {

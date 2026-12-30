@@ -50,6 +50,13 @@ type GridViewConfig struct {
 	HiddenColumns []string         `json:"hiddenColumns,omitempty"`
 }
 
+// CardViewConfig stores view-only Card Dashboard search and attribute filter state
+// keyed by source anchor (e.g. "table#0" or "sections#0").
+type CardViewConfig struct {
+	SearchQuery      string              `json:"searchQuery,omitempty"`
+	AttributeFilters map[string][]string `json:"attributeFilters,omitempty"`
+}
+
 // ScratchNote stores an out-of-band UI note attached to a document or block anchor.
 type ScratchNote struct {
 	NoteID      string    `json:"noteId"`
@@ -67,6 +74,7 @@ type DocumentUIState struct {
 	SectionLenses   map[string]string         `json:"sectionLenses"`
 	KanbanHeadingLv int                       `json:"kanbanHeadingLv"`
 	GridViews       map[string]GridViewConfig `json:"gridViews"`
+	CardViews       map[string]CardViewConfig `json:"cardViews"`
 	ScratchNotes    []ScratchNote             `json:"scratchNotes"`
 	UpdatedAt       time.Time                 `json:"updatedAt"`
 }
@@ -77,6 +85,7 @@ type UIStatePatch struct {
 	SectionLenses   map[string]string         `json:"sectionLenses,omitempty"`
 	KanbanHeadingLv *int                      `json:"kanbanHeadingLv,omitempty"`
 	GridViews       map[string]GridViewConfig `json:"gridViews,omitempty"`
+	CardViews       map[string]CardViewConfig `json:"cardViews,omitempty"`
 	ScratchNotes    *[]ScratchNote            `json:"scratchNotes,omitempty"`
 }
 
@@ -87,11 +96,12 @@ type RecentWorkspace struct {
 	LastOpenedAt  time.Time `json:"lastOpenedAt"`
 }
 
-// DocumentSchema describes table columns and heading levels extracted from a parsed document
-// without introducing an import cycle with internal/mdscan.
-// Table keys follow the "table#<0-based-table-index>" convention (e.g. "table#0").
+// DocumentSchema describes table columns, structured section attribute keys, and heading levels
+// extracted from a parsed document without introducing an import cycle with internal/mdscan.
+// Table keys follow "table#<0-based-table-index>" and section keys follow "sections#<0-based-group-index>".
 type DocumentSchema struct {
 	Tables        map[string][]string
+	SectionAttrs  map[string][]string
 	HeadingLevels []int
 }
 
@@ -122,6 +132,20 @@ func cloneGridViewConfig(cfg GridViewConfig) GridViewConfig {
 	}
 }
 
+func cloneCardViewConfig(cfg CardViewConfig) CardViewConfig {
+	var filters map[string][]string
+	if len(cfg.AttributeFilters) > 0 {
+		filters = make(map[string][]string, len(cfg.AttributeFilters))
+		for k, vals := range cfg.AttributeFilters {
+			filters[k] = slices.Clone(vals)
+		}
+	}
+	return CardViewConfig{
+		SearchQuery:      cfg.SearchQuery,
+		AttributeFilters: filters,
+	}
+}
+
 func cloneDocumentUIState(s *DocumentUIState) *DocumentUIState {
 	if s == nil {
 		return nil
@@ -139,6 +163,14 @@ func cloneDocumentUIState(s *DocumentUIState) *DocumentUIState {
 		}
 	} else {
 		out.GridViews = make(map[string]GridViewConfig)
+	}
+	if s.CardViews != nil {
+		out.CardViews = make(map[string]CardViewConfig, len(s.CardViews))
+		for k, v := range s.CardViews {
+			out.CardViews[k] = cloneCardViewConfig(v)
+		}
+	} else {
+		out.CardViews = make(map[string]CardViewConfig)
 	}
 	if s.ScratchNotes != nil {
 		out.ScratchNotes = slices.Clone(s.ScratchNotes)

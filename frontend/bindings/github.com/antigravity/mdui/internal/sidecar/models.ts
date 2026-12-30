@@ -6,6 +6,33 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * CardViewConfig stores view-only Card Dashboard search and attribute filter state
+ * keyed by source anchor (e.g. "table#0" or "sections#0").
+ */
+export class CardViewConfig {
+    "searchQuery"?: string;
+    "attributeFilters"?: { [_ in string]?: string[] };
+
+    /** Creates a new CardViewConfig instance. */
+    constructor($$source: Partial<CardViewConfig> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardViewConfig instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CardViewConfig {
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("attributeFilters" in $$parsedSource) {
+            $$parsedSource["attributeFilters"] = $$createField1_0($$parsedSource["attributeFilters"]);
+        }
+        return new CardViewConfig($$parsedSource as Partial<CardViewConfig>);
+    }
+}
+
+/**
  * DocumentUIState holds all out-of-band UI state for a single canonical Markdown file path.
  */
 export class DocumentUIState {
@@ -15,6 +42,7 @@ export class DocumentUIState {
     "sectionLenses": { [_ in string]?: string };
     "kanbanHeadingLv": number;
     "gridViews": { [_ in string]?: GridViewConfig };
+    "cardViews": { [_ in string]?: CardViewConfig };
     "scratchNotes": ScratchNote[];
     "updatedAt": string;
 
@@ -38,6 +66,9 @@ export class DocumentUIState {
         if (!("gridViews" in $$source)) {
             this["gridViews"] = {};
         }
+        if (!("cardViews" in $$source)) {
+            this["cardViews"] = {};
+        }
         if (!("scratchNotes" in $$source)) {
             this["scratchNotes"] = [];
         }
@@ -52,9 +83,10 @@ export class DocumentUIState {
      * Creates a new DocumentUIState instance from a string or object.
      */
     static createFrom($$source: any = {}): DocumentUIState {
-        const $$createField3_0 = $$createType0;
-        const $$createField5_0 = $$createType2;
-        const $$createField6_0 = $$createType4;
+        const $$createField3_0 = $$createType2;
+        const $$createField5_0 = $$createType4;
+        const $$createField6_0 = $$createType6;
+        const $$createField7_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sectionLenses" in $$parsedSource) {
             $$parsedSource["sectionLenses"] = $$createField3_0($$parsedSource["sectionLenses"]);
@@ -62,8 +94,11 @@ export class DocumentUIState {
         if ("gridViews" in $$parsedSource) {
             $$parsedSource["gridViews"] = $$createField5_0($$parsedSource["gridViews"]);
         }
+        if ("cardViews" in $$parsedSource) {
+            $$parsedSource["cardViews"] = $$createField6_0($$parsedSource["cardViews"]);
+        }
         if ("scratchNotes" in $$parsedSource) {
-            $$parsedSource["scratchNotes"] = $$createField6_0($$parsedSource["scratchNotes"]);
+            $$parsedSource["scratchNotes"] = $$createField7_0($$parsedSource["scratchNotes"]);
         }
         return new DocumentUIState($$parsedSource as Partial<DocumentUIState>);
     }
@@ -147,9 +182,9 @@ export class GridViewConfig {
      * Creates a new GridViewConfig instance from a string or object.
      */
     static createFrom($$source: any = {}): GridViewConfig {
-        const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType8;
-        const $$createField2_0 = $$createType9;
+        const $$createField0_0 = $$createType10;
+        const $$createField1_0 = $$createType12;
+        const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sort" in $$parsedSource) {
             $$parsedSource["sort"] = $$createField0_0($$parsedSource["sort"]);
@@ -261,6 +296,7 @@ export class UIStatePatch {
     "sectionLenses"?: { [_ in string]?: string };
     "kanbanHeadingLv"?: number | null;
     "gridViews"?: { [_ in string]?: GridViewConfig };
+    "cardViews"?: { [_ in string]?: CardViewConfig };
     "scratchNotes"?: ScratchNote[] | null;
 
     /** Creates a new UIStatePatch instance. */
@@ -273,9 +309,10 @@ export class UIStatePatch {
      * Creates a new UIStatePatch instance from a string or object.
      */
     static createFrom($$source: any = {}): UIStatePatch {
-        const $$createField1_0 = $$createType0;
-        const $$createField3_0 = $$createType2;
-        const $$createField4_0 = $$createType10;
+        const $$createField1_0 = $$createType2;
+        const $$createField3_0 = $$createType4;
+        const $$createField4_0 = $$createType6;
+        const $$createField5_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sectionLenses" in $$parsedSource) {
             $$parsedSource["sectionLenses"] = $$createField1_0($$parsedSource["sectionLenses"]);
@@ -283,22 +320,28 @@ export class UIStatePatch {
         if ("gridViews" in $$parsedSource) {
             $$parsedSource["gridViews"] = $$createField3_0($$parsedSource["gridViews"]);
         }
+        if ("cardViews" in $$parsedSource) {
+            $$parsedSource["cardViews"] = $$createField4_0($$parsedSource["cardViews"]);
+        }
         if ("scratchNotes" in $$parsedSource) {
-            $$parsedSource["scratchNotes"] = $$createField4_0($$parsedSource["scratchNotes"]);
+            $$parsedSource["scratchNotes"] = $$createField5_0($$parsedSource["scratchNotes"]);
         }
         return new UIStatePatch($$parsedSource as Partial<UIStatePatch>);
     }
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Map($Create.Any, $Create.Any);
-const $$createType1 = GridViewConfig.createFrom;
-const $$createType2 = $Create.Map($Create.Any, $$createType1);
-const $$createType3 = ScratchNote.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = GridSortRule.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = GridFilterRule.createFrom;
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = $Create.Map($Create.Any, $$createType0);
+const $$createType2 = $Create.Map($Create.Any, $Create.Any);
+const $$createType3 = GridViewConfig.createFrom;
+const $$createType4 = $Create.Map($Create.Any, $$createType3);
+const $$createType5 = CardViewConfig.createFrom;
+const $$createType6 = $Create.Map($Create.Any, $$createType5);
+const $$createType7 = ScratchNote.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = $Create.Array($Create.Any);
-const $$createType10 = $Create.Nullable($$createType4);
+const $$createType9 = GridSortRule.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = GridFilterRule.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = $Create.Nullable($$createType8);

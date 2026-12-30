@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { LensKind } from "../../../bindings/github.com/antigravity/mdui/internal/sidecar/models.js";
-import { ViewSwitcher } from "../ViewSwitcher.tsx";
-import { EmptyLensPlaceholder } from "../EmptyLensPlaceholder.tsx";
+import { LENS_OPTIONS, ViewSwitcher } from "../ViewSwitcher.tsx";
 
-describe("ViewSwitcher & EmptyLensPlaceholder (EC-06)", () => {
-  it("renders all 6 lens tabs and invokes onSelectLens without mutating document", () => {
+describe("ViewSwitcher (Phase 3 — 6 Implemented Lenses & Availability Indicators)", () => {
+  it("marks all 6 lens options as implemented, keeps all tabs clickable, and invokes onSelectLens", () => {
     const onSelectLens = vi.fn();
     render(
       <ViewSwitcher activeLens={LensKind.LensRaw} onSelectLens={onSelectLens} />
     );
+
+    expect(LENS_OPTIONS).toHaveLength(6);
+    expect(LENS_OPTIONS.every((opt) => opt.implemented)).toBe(true);
 
     const expectedLabels = [
       "Document",
@@ -20,7 +22,10 @@ describe("ViewSwitcher & EmptyLensPlaceholder (EC-06)", () => {
       "Raw"
     ];
     for (const label of expectedLabels) {
-      expect(screen.getByRole("tab", { name: label })).toBeInTheDocument();
+      const tab = screen.getByRole("tab", { name: label });
+      expect(tab).toBeInTheDocument();
+      expect(tab).toBeEnabled();
+      expect(tab).toHaveClass("is-implemented");
     }
 
     expect(screen.getByRole("tab", { name: "Raw" })).toHaveAttribute(
@@ -33,28 +38,44 @@ describe("ViewSwitcher & EmptyLensPlaceholder (EC-06)", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Data Grid" }));
     expect(onSelectLens).toHaveBeenCalledWith(LensKind.LensDataGrid);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Cards" }));
+    expect(onSelectLens).toHaveBeenCalledWith(LensKind.LensCards);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Slides" }));
+    expect(onSelectLens).toHaveBeenCalledWith(LensKind.LensSlides);
   });
 
-  it("renders EmptyLensPlaceholder for unimplemented lenses and returns to Document or Raw without file mutation", () => {
-    const onReturnToRaw = vi.fn();
-    const onReturnToDocument = vi.fn();
+  it("applies .has-structure and .no-structure availability classes while keeping all tabs clickable (EC-06)", () => {
+    const onSelectLens = vi.fn();
     render(
-      <EmptyLensPlaceholder
-        lens={LensKind.LensKanban}
-        fileName="notes.md"
-        onReturnToDocument={onReturnToDocument}
-        onReturnToRaw={onReturnToRaw}
+      <ViewSwitcher
+        activeLens={LensKind.LensDocument}
+        availability={{
+          hasTables: false,
+          hasKanbanTasks: true,
+          hasCardSources: false,
+          slideCount: 3,
+          hasFrontmatter: false
+        }}
+        onSelectLens={onSelectLens}
       />
     );
 
-    const placeholder = screen.getByTestId("empty-lens-placeholder");
-    expect(placeholder).toHaveTextContent("Kanban Board");
-    expect(placeholder).toHaveTextContent("không bao giờ tự động sửa đổi file notes.md");
+    expect(screen.getByRole("tab", { name: "Document" })).toHaveClass("has-structure");
+    expect(screen.getByRole("tab", { name: "Raw" })).toHaveClass("has-structure");
+    expect(screen.getByRole("tab", { name: "Kanban" })).toHaveClass("has-structure");
+    expect(screen.getByRole("tab", { name: "Slides" })).toHaveClass("has-structure");
 
-    fireEvent.click(screen.getByRole("button", { name: "Quay lại Document" }));
-    expect(onReturnToDocument).toHaveBeenCalledTimes(1);
+    const dataGridTab = screen.getByRole("tab", { name: "Data Grid" });
+    const cardsTab = screen.getByRole("tab", { name: "Cards" });
+    expect(dataGridTab).toHaveClass("no-structure");
+    expect(cardsTab).toHaveClass("no-structure");
+    expect(dataGridTab).toBeEnabled();
+    expect(cardsTab).toBeEnabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Mở Raw Markdown" }));
-    expect(onReturnToRaw).toHaveBeenCalledTimes(1);
+    // Clicking a no-structure tab still navigates so EmptyLensState (EC-06) can render.
+    fireEvent.click(cardsTab);
+    expect(onSelectLens).toHaveBeenCalledWith(LensKind.LensCards);
   });
 });

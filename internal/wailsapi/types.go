@@ -57,3 +57,40 @@ type WindowBootstrapDTO struct {
 	InitialLens   sidecar.LensKind `json:"initialLens"`
 	WorkspaceRoot string           `json:"workspaceRoot,omitempty"`
 }
+
+// KanbanMoveRequest moves a top-level Kanban task item across or within columns.
+type KanbanMoveRequest struct {
+	TaskBlockID          mdscan.BlockID `json:"taskBlockId"`
+	TargetHeadingBlockID mdscan.BlockID `json:"targetHeadingBlockId"`
+	TargetIndex          int            `json:"targetIndex"`
+	HeadingLevel         int            `json:"headingLevel"`
+}
+
+// KanbanAddTaskRequest inserts a new task item under TargetHeadingBlockID.
+type KanbanAddTaskRequest struct {
+	TargetHeadingBlockID mdscan.BlockID `json:"targetHeadingBlockId"`
+	Title                string         `json:"title"`
+	TargetIndex          int            `json:"targetIndex"`
+	HeadingLevel         int            `json:"headingLevel"`
+}
+
+// KanbanAddColumnRequest appends a new Kanban heading column.
+type KanbanAddColumnRequest struct {
+	AfterHeadingBlockID mdscan.BlockID `json:"afterHeadingBlockId"`
+	Level               int            `json:"level"`
+	Title               string         `json:"title"`
+}
+
+// StructuredSectionPatchRequest updates title, key-values, and/or body of a StructuredSection.
+type StructuredSectionPatchRequest struct {
+	HeadingBlockID mdscan.BlockID                  `json:"headingBlockId"`
+	Title          *string                         `json:"title,omitempty"`
+	KeyValues      *[]mdpatch.SectionKeyValueEntry `json:"keyValues,omitempty"`
+	BodyMarkdown   *string                         `json:"bodyMarkdown,omitempty"`
+}
+
+// SlideInsertRequest inserts a new slide after AfterSlideIndex (-1..N-1).
+type SlideInsertRequest struct {
+	AfterSlideIndex int    `json:"afterSlideIndex"`
+	ContentMarkdown string `json:"contentMarkdown"`
+}

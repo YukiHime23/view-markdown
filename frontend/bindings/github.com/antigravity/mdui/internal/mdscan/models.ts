@@ -545,6 +545,9 @@ export class ParsedDocument {
     "Frontmatter": FrontmatterBlock | null;
     "Blocks": Block[];
     "KanbanSections": KanbanSection[];
+    "KanbanByLevel"?: { [_ in `${number}`]?: KanbanSection[] };
+    "StructuredSectionGroups": StructuredSectionGroup[];
+    "Slides": SlideSegment[];
     "Warnings": ScanWarning[];
 
     /** Creates a new ParsedDocument instance. */
@@ -561,6 +564,12 @@ export class ParsedDocument {
         if (!("KanbanSections" in $$source)) {
             this["KanbanSections"] = [];
         }
+        if (!("StructuredSectionGroups" in $$source)) {
+            this["StructuredSectionGroups"] = [];
+        }
+        if (!("Slides" in $$source)) {
+            this["Slides"] = [];
+        }
         if (!("Warnings" in $$source)) {
             this["Warnings"] = [];
         }
@@ -576,7 +585,10 @@ export class ParsedDocument {
         const $$createField1_0 = $$createType20;
         const $$createField2_0 = $$createType22;
         const $$createField3_0 = $$createType24;
-        const $$createField4_0 = $$createType26;
+        const $$createField4_0 = $$createType25;
+        const $$createField5_0 = $$createType27;
+        const $$createField6_0 = $$createType29;
+        const $$createField7_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("Style" in $$parsedSource) {
             $$parsedSource["Style"] = $$createField0_0($$parsedSource["Style"]);
@@ -590,8 +602,17 @@ export class ParsedDocument {
         if ("KanbanSections" in $$parsedSource) {
             $$parsedSource["KanbanSections"] = $$createField3_0($$parsedSource["KanbanSections"]);
         }
+        if ("KanbanByLevel" in $$parsedSource) {
+            $$parsedSource["KanbanByLevel"] = $$createField4_0($$parsedSource["KanbanByLevel"]);
+        }
+        if ("StructuredSectionGroups" in $$parsedSource) {
+            $$parsedSource["StructuredSectionGroups"] = $$createField5_0($$parsedSource["StructuredSectionGroups"]);
+        }
+        if ("Slides" in $$parsedSource) {
+            $$parsedSource["Slides"] = $$createField6_0($$parsedSource["Slides"]);
+        }
         if ("Warnings" in $$parsedSource) {
-            $$parsedSource["Warnings"] = $$createField4_0($$parsedSource["Warnings"]);
+            $$parsedSource["Warnings"] = $$createField7_0($$parsedSource["Warnings"]);
         }
         return new ParsedDocument($$parsedSource as Partial<ParsedDocument>);
     }
@@ -630,6 +651,212 @@ export class ScanWarning {
     static createFrom($$source: any = {}): ScanWarning {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ScanWarning($$parsedSource as Partial<ScanWarning>);
+    }
+}
+
+/**
+ * SectionKeyValue represents a single "- Key: Value" or "- **Key**: Value"
+ * attribute line in a StructuredSection's leading attribute list.
+ */
+export class SectionKeyValue {
+    "Key": string;
+    "Value": string;
+    "BoldKey": boolean;
+
+    /**
+     * '-', '*', '+'
+     */
+    "ListMark": number;
+
+    /** Creates a new SectionKeyValue instance. */
+    constructor($$source: Partial<SectionKeyValue> = {}) {
+        if (!("Key" in $$source)) {
+            this["Key"] = "";
+        }
+        if (!("Value" in $$source)) {
+            this["Value"] = "";
+        }
+        if (!("BoldKey" in $$source)) {
+            this["BoldKey"] = false;
+        }
+        if (!("ListMark" in $$source)) {
+            this["ListMark"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SectionKeyValue instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SectionKeyValue {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SectionKeyValue($$parsedSource as Partial<SectionKeyValue>);
+    }
+}
+
+/**
+ * SlideSegment represents a single slide partitioned by root thematic breaks (Lens 5).
+ */
+export class SlideSegment {
+    "Index": number;
+    "Title": string;
+    "BlockIDs": BlockID[];
+
+    /**
+     * empty on slide 0
+     */
+    "BreakBeforeID": BlockID;
+
+    /**
+     * empty on last slide
+     */
+    "BreakAfterID": BlockID;
+
+    /** Creates a new SlideSegment instance. */
+    constructor($$source: Partial<SlideSegment> = {}) {
+        if (!("Index" in $$source)) {
+            this["Index"] = 0;
+        }
+        if (!("Title" in $$source)) {
+            this["Title"] = "";
+        }
+        if (!("BlockIDs" in $$source)) {
+            this["BlockIDs"] = [];
+        }
+        if (!("BreakBeforeID" in $$source)) {
+            this["BreakBeforeID"] = "";
+        }
+        if (!("BreakAfterID" in $$source)) {
+            this["BreakAfterID"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SlideSegment instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SlideSegment {
+        const $$createField2_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("BlockIDs" in $$parsedSource) {
+            $$parsedSource["BlockIDs"] = $$createField2_0($$parsedSource["BlockIDs"]);
+        }
+        return new SlideSegment($$parsedSource as Partial<SlideSegment>);
+    }
+}
+
+/**
+ * StructuredSection represents a sibling heading section with optional leading
+ * Key: Value attributes and trailing Markdown body blocks (Lens 4).
+ */
+export class StructuredSection {
+    "HeadingBlockID": BlockID;
+    "Level": number;
+    "Title": string;
+
+    /**
+     * empty if this sibling has no leading Key: Value list
+     */
+    "AttrListBlockID": BlockID;
+    "KeyValues": SectionKeyValue[];
+    "BodyBlockIDs": BlockID[];
+    "BodyMarkdown": string;
+
+    /** Creates a new StructuredSection instance. */
+    constructor($$source: Partial<StructuredSection> = {}) {
+        if (!("HeadingBlockID" in $$source)) {
+            this["HeadingBlockID"] = "";
+        }
+        if (!("Level" in $$source)) {
+            this["Level"] = 0;
+        }
+        if (!("Title" in $$source)) {
+            this["Title"] = "";
+        }
+        if (!("AttrListBlockID" in $$source)) {
+            this["AttrListBlockID"] = "";
+        }
+        if (!("KeyValues" in $$source)) {
+            this["KeyValues"] = [];
+        }
+        if (!("BodyBlockIDs" in $$source)) {
+            this["BodyBlockIDs"] = [];
+        }
+        if (!("BodyMarkdown" in $$source)) {
+            this["BodyMarkdown"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StructuredSection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StructuredSection {
+        const $$createField4_0 = $$createType33;
+        const $$createField5_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("KeyValues" in $$parsedSource) {
+            $$parsedSource["KeyValues"] = $$createField4_0($$parsedSource["KeyValues"]);
+        }
+        if ("BodyBlockIDs" in $$parsedSource) {
+            $$parsedSource["BodyBlockIDs"] = $$createField5_0($$parsedSource["BodyBlockIDs"]);
+        }
+        return new StructuredSection($$parsedSource as Partial<StructuredSection>);
+    }
+}
+
+/**
+ * StructuredSectionGroup groups contiguous sibling StructuredSections of the
+ * same heading level under a common enclosing parent heading (or root).
+ */
+export class StructuredSectionGroup {
+    /**
+     * "sections#0", "sections#1", ...
+     */
+    "Anchor": string;
+    "ParentTitle": string;
+    "ParentHeadingID": BlockID;
+
+    /**
+     * 2..4
+     */
+    "Level": number;
+    "Sections": StructuredSection[];
+
+    /** Creates a new StructuredSectionGroup instance. */
+    constructor($$source: Partial<StructuredSectionGroup> = {}) {
+        if (!("Anchor" in $$source)) {
+            this["Anchor"] = "";
+        }
+        if (!("ParentTitle" in $$source)) {
+            this["ParentTitle"] = "";
+        }
+        if (!("ParentHeadingID" in $$source)) {
+            this["ParentHeadingID"] = "";
+        }
+        if (!("Level" in $$source)) {
+            this["Level"] = 0;
+        }
+        if (!("Sections" in $$source)) {
+            this["Sections"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StructuredSectionGroup instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StructuredSectionGroup {
+        const $$createField4_0 = $$createType35;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("Sections" in $$parsedSource) {
+            $$parsedSource["Sections"] = $$createField4_0($$parsedSource["Sections"]);
+        }
+        return new StructuredSectionGroup($$parsedSource as Partial<StructuredSectionGroup>);
     }
 }
 
@@ -683,10 +910,10 @@ export class TableBlock {
      * Creates a new TableBlock instance from a string or object.
      */
     static createFrom($$source: any = {}): TableBlock {
-        const $$createField0_0 = $$createType27;
-        const $$createField1_0 = $$createType28;
-        const $$createField2_0 = $$createType29;
-        const $$createField3_0 = $$createType30;
+        const $$createField0_0 = $$createType36;
+        const $$createField1_0 = $$createType37;
+        const $$createField2_0 = $$createType38;
+        const $$createField3_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("Headers" in $$parsedSource) {
             $$parsedSource["Headers"] = $$createField0_0($$parsedSource["Headers"]);
@@ -782,9 +1009,18 @@ const $$createType21 = Block.createFrom;
 const $$createType22 = $Create.Array($$createType21);
 const $$createType23 = KanbanSection.createFrom;
 const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = ScanWarning.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = $Create.Array($Create.Any);
-const $$createType28 = $Create.Array($Create.Any);
-const $$createType29 = $Create.Array($$createType27);
-const $$createType30 = $Create.Array($Create.Any);
+const $$createType25 = $Create.Map($Create.Any, $$createType24);
+const $$createType26 = StructuredSectionGroup.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = SlideSegment.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = ScanWarning.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = SectionKeyValue.createFrom;
+const $$createType33 = $Create.Array($$createType32);
+const $$createType34 = StructuredSection.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = $Create.Array($Create.Any);
+const $$createType37 = $Create.Array($Create.Any);
+const $$createType38 = $Create.Array($$createType36);
+const $$createType39 = $Create.Array($Create.Any);

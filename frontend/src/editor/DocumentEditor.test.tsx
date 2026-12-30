@@ -8,6 +8,8 @@ import {
   FileStyle,
   FrontmatterBlock,
   FrontmatterField,
+  HeadingBlock,
+  KanbanSection,
   ListBlock,
   ParsedDocument,
   TableAlign,
@@ -16,7 +18,9 @@ import {
 } from "../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
 import { DocumentUIState, LensKind } from "../../bindings/github.com/antigravity/mdui/internal/sidecar/models.js";
 import { WorkspaceService } from "../../bindings/github.com/antigravity/mdui/internal/wailsapi/index.js";
+import { CardDashboardSurface } from "../lenses/cards/CardDashboardSurface.tsx";
 import { DataGridSurface } from "../lenses/datagrid/DataGridSurface.tsx";
+import { KanbanBoardSurface } from "../lenses/kanban/KanbanBoardSurface.tsx";
 import { PropertiesPanel } from "../lenses/properties/PropertiesPanel.tsx";
 import type { ActiveSurfaceHandle } from "../shell/surfaceContracts.ts";
 import { DocumentEditor } from "./DocumentEditor.tsx";
@@ -646,6 +650,369 @@ describe("DocumentEditor — M2.2 Black-Box Acceptance", () => {
       });
       expect(flushSettled).toBe(true);
       expect(callbacks.onReplaceBlockMarkdown).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Phase 3 M3.4 — Inline Kanban & Inline Cards Section Lenses", () => {
+    function buildInlineDoc(): ParsedDocument {
+      const pBefore = new Block({
+        ID: "p-before",
+        Kind: BlockKind.BlockKindParagraph,
+        RawMarkdown: "Đoạn mở đầu ngoài cụm"
+      });
+      const hTodo = new Block({
+        ID: "h-todo",
+        Kind: BlockKind.BlockKindHeading,
+        RawMarkdown: "## Todo",
+        Heading: new HeadingBlock({ Level: 2, Text: "Todo" })
+      });
+      const listTodo = new Block({
+        ID: "l-todo",
+        Kind: BlockKind.BlockKindList,
+        RawMarkdown: "- [ ] Task 1",
+        List: new ListBlock({
+          HasTasks: true,
+          ListMark: 45,
+          TaskItems: [new TaskItem({ ID: "t-1", Text: "Task 1", Checked: false })]
+        })
+      });
+      const hDoing = new Block({
+        ID: "h-doing",
+        Kind: BlockKind.BlockKindHeading,
+        RawMarkdown: "## Doing",
+        Heading: new HeadingBlock({ Level: 2, Text: "Doing" })
+      });
+      const listDoing = new Block({
+        ID: "l-doing",
+        Kind: BlockKind.BlockKindList,
+        RawMarkdown: "- [ ] Task 2",
+        List: new ListBlock({
+          HasTasks: true,
+          ListMark: 45,
+          TaskItems: [new TaskItem({ ID: "t-2", Text: "Task 2", Checked: false })]
+        })
+      });
+      const hr = new Block({
+        ID: "hr-1",
+        Kind: BlockKind.BlockKindThematicBreak,
+        RawMarkdown: "---"
+      });
+      const pAfter = new Block({
+        ID: "p-after",
+        Kind: BlockKind.BlockKindParagraph,
+        RawMarkdown: "Văn xuôi sau dấu ngắt trang"
+      });
+      const tbl = new Block({
+        ID: "tbl-0",
+        Kind: BlockKind.BlockKindTable,
+        Table: new TableBlock({
+          Headers: ["Tên", "Trạng thái"],
+          Alignments: [TableAlign.TableAlignNone, TableAlign.TableAlignNone],
+          Rows: [["Mục 1", "Đang làm"]]
+        })
+      });
+
+      return new ParsedDocument({
+        Style: new FileStyle({ LineEnding: "\n", TrailingNewline: true }),
+        Blocks: [pBefore, hTodo, listTodo, hDoing, listDoing, hr, pAfter, tbl],
+        KanbanSections: [
+          new KanbanSection({
+            HeadingBlockID: "h-todo",
+            Level: 2,
+            Title: "Todo",
+            TaskIDs: ["t-1"]
+          }),
+          new KanbanSection({
+            HeadingBlockID: "h-doing",
+            Level: 2,
+            Title: "Doing",
+            TaskIDs: ["t-2"]
+          })
+        ]
+      });
+    }
+
+    it("toggles Inline Kanban and Inline Cards via SectionLensPill (Sidecar-only), isolates cluster blocks while keeping --- & outside prose intact, and moves tasks inside Inline Kanban", async () => {
+      const doc = buildInlineDoc();
+      const callbacks = {
+        ...createCallbacks(),
+        onMoveKanbanTask: vi.fn().mockResolvedValue(null),
+        onAddKanbanTask: vi.fn().mockResolvedValue(null),
+        onAddKanbanColumn: vi.fn().mockResolvedValue(null),
+        onPatchStructuredSection: vi.fn().mockResolvedValue(null)
+      };
+
+      const { container, rerender } = render(
+        <DocumentEditor
+          sessionId="sess-inline"
+          revision={2}
+          document={doc}
+          uiState={new DocumentUIState({ activeLens: LensKind.LensDocument, sectionLenses: {} })}
+          renderInlineCards={(slotProps) => (
+            <CardDashboardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              scopeSourceKey={slotProps.sourceKey}
+              {...slotProps}
+            />
+          )}
+          renderInlineKanban={(slotProps) => (
+            <KanbanBoardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              {...slotProps}
+            />
+          )}
+          {...callbacks}
+        />
+      );
+
+      // Click Inline Kanban pill on cluster anchor kanban#0
+      const kanbanPill = container.querySelector(
+        '[data-testid="section-lens-pill"][data-section-key="kanban#0"]'
+      ) as HTMLElement;
+      expect(kanbanPill).toBeTruthy();
+      fireEvent.click(kanbanPill.querySelector("button:nth-child(2)")!);
+
+      expect(callbacks.onUpdateUIState).toHaveBeenCalledTimes(1);
+      expect(callbacks.onUpdateUIState.mock.calls[0][1].sectionLenses).toEqual({
+        "kanban#0": "kanban"
+      });
+
+      // Click Cards pill on table#0
+      const tablePill = container.querySelector(
+        '[data-testid="section-lens-pill"][data-section-key="table#0"]'
+      ) as HTMLElement;
+      expect(tablePill).toBeTruthy();
+      fireEvent.click(tablePill.querySelector("button:nth-child(3)")!);
+      expect(callbacks.onUpdateUIState).toHaveBeenCalledTimes(2);
+      expect(callbacks.onUpdateUIState.mock.calls[1][1].sectionLenses).toEqual({
+        "table#0": "cards"
+      });
+      expect(callbacks.onReplaceBlockMarkdown).not.toHaveBeenCalled();
+      expect(callbacks.onPatchTable).not.toHaveBeenCalled();
+
+      // Rerender with updated Sidecar sectionLenses
+      rerender(
+        <DocumentEditor
+          sessionId="sess-inline"
+          revision={2}
+          document={doc}
+          uiState={
+            new DocumentUIState({
+              activeLens: LensKind.LensDocument,
+              sectionLenses: { "kanban#0": "kanban", "table#0": "cards" }
+            })
+          }
+          renderInlineCards={(slotProps) => (
+            <CardDashboardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              scopeSourceKey={slotProps.sourceKey}
+              {...slotProps}
+            />
+          )}
+          renderInlineKanban={(slotProps) => (
+            <KanbanBoardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              {...slotProps}
+            />
+          )}
+          {...callbacks}
+        />
+      );
+
+      // Cluster blocks replaced by inline Kanban; outside prose and thematic break remain visible
+      expect(screen.getByTestId("inline-kanban-cluster-kanban#0")).toBeInTheDocument();
+      expect(screen.getByTestId("inline-kanban-surface-h-todo")).toBeInTheDocument();
+      expect(screen.getByTestId("cards-surface-table#0")).toBeInTheDocument();
+      expect(screen.getByText("Đoạn mở đầu ngoài cụm")).toBeInTheDocument();
+      expect(screen.getByText("Văn xuôi sau dấu ngắt trang")).toBeInTheDocument();
+      expect(container.querySelector('[data-block-id="hr-1"]')).toBeInTheDocument();
+      expect(container.querySelector('[data-block-id="h-doing"]')).not.toBeInTheDocument();
+      expect(container.querySelector('[data-block-id="l-todo"]')).not.toBeInTheDocument();
+
+      // Move task inside Inline Kanban via keyboard (Space + ArrowRight + Enter)
+      const inlineCard = screen.getByTestId("kanban-card-t-1");
+      inlineCard.focus();
+      fireEvent.keyDown(inlineCard, { key: " " });
+      fireEvent.keyDown(inlineCard, { key: "ArrowRight" });
+      fireEvent.keyDown(inlineCard, { key: "Enter" });
+
+      await waitFor(() => {
+        expect(callbacks.onMoveKanbanTask).toHaveBeenCalledTimes(1);
+      });
+      expect(callbacks.onMoveKanbanTask.mock.calls[0][2]).toEqual(
+        expect.objectContaining({
+          taskBlockId: "t-1",
+          targetHeadingBlockId: "h-doing"
+        })
+      );
+    });
+
+    it("DocumentEditor.flush() flushes pending edits inside both Inline Kanban and Inline Cards DetailDrawer", async () => {
+      const doc = buildInlineDoc();
+      const callbacks = {
+        ...createCallbacks(),
+        onMoveKanbanTask: vi.fn().mockResolvedValue(null),
+        onAddKanbanTask: vi.fn().mockResolvedValue(null),
+        onAddKanbanColumn: vi.fn().mockResolvedValue(null),
+        onPatchStructuredSection: vi.fn().mockResolvedValue(null)
+      };
+      const editorRef = createRef<ActiveSurfaceHandle>();
+
+      render(
+        <DocumentEditor
+          ref={editorRef}
+          sessionId="sess-inline-flush"
+          revision={5}
+          document={doc}
+          uiState={
+            new DocumentUIState({
+              activeLens: LensKind.LensDocument,
+              sectionLenses: { "kanban#0": "kanban", "table#0": "cards" }
+            })
+          }
+          renderInlineCards={(slotProps) => (
+            <CardDashboardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              scopeSourceKey={slotProps.sourceKey}
+              {...slotProps}
+            />
+          )}
+          renderInlineKanban={(slotProps) => (
+            <KanbanBoardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              {...slotProps}
+            />
+          )}
+          {...callbacks}
+        />
+      );
+
+      // Start an uncommitted card edit in Inline Kanban
+      fireEvent.click(screen.getByTestId("kanban-card-edit-t-1"));
+      const kanbanTextarea = screen
+        .getByTestId("block-prose-editor-t-1")
+        .querySelector("textarea") as HTMLTextAreaElement;
+      fireEvent.change(kanbanTextarea, { target: { value: "- [ ] Task 1 inline edited" } });
+
+      // Open CardDetailDrawer in Inline Cards and edit field without blurring
+      const cardBtn = screen
+        .getByTestId("dashboard-card-table#0:row#0")
+        .querySelector("button")!;
+      fireEvent.click(cardBtn);
+      await waitFor(() => {
+        expect(screen.getByTestId("card-detail-drawer")).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByTestId("card-drawer-attr-val-0"), {
+        target: { value: "Hoàn thành" }
+      });
+
+      expect(callbacks.onReplaceBlockMarkdown).not.toHaveBeenCalled();
+      expect(callbacks.onPatchTable).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await editorRef.current?.flush();
+      });
+
+      expect(callbacks.onReplaceBlockMarkdown).toHaveBeenCalledWith(
+        "sess-inline-flush",
+        5,
+        "t-1",
+        "- [ ] Task 1 inline edited"
+      );
+      expect(callbacks.onPatchTable).toHaveBeenCalledWith(
+        "sess-inline-flush",
+        5,
+        expect.objectContaining({
+          blockId: "tbl-0",
+          cellEdits: [expect.objectContaining({ Row: 0, Col: 1, Value: "Hoàn thành" })]
+        })
+      );
+    });
+
+    it("DocumentEditor.flush() with simultaneous pending edits in Inline Kanban and Inline Cards must advance/serialize baseRev without optimistic concurrency collision", async () => {
+      const doc = buildInlineDoc();
+      const editorRef = createRef<ActiveSurfaceHandle>();
+
+      let serverRev = 5;
+      const rejectOnStale = () =>
+        vi.fn(async (_sid: string, baseRev: number) => {
+          if (baseRev !== serverRev) {
+            throw new Error(`revision mismatch: got ${baseRev}, want ${serverRev}`);
+          }
+          serverRev += 1;
+          return { revision: serverRev } as any;
+        });
+
+      const callbacks = {
+        ...createCallbacks(),
+        onMoveKanbanTask: vi.fn().mockResolvedValue(null),
+        onAddKanbanTask: rejectOnStale(),
+        onAddKanbanColumn: vi.fn().mockResolvedValue(null),
+        onPatchStructuredSection: vi.fn().mockResolvedValue(null),
+        onPatchTable: rejectOnStale()
+      };
+
+      render(
+        <DocumentEditor
+          ref={editorRef}
+          sessionId="sess-inline-rev-collision"
+          revision={5}
+          document={doc}
+          uiState={
+            new DocumentUIState({
+              activeLens: LensKind.LensDocument,
+              sectionLenses: { "kanban#0": "kanban", "table#0": "cards" }
+            })
+          }
+          renderInlineCards={(slotProps) => (
+            <CardDashboardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              scopeSourceKey={slotProps.sourceKey}
+              {...slotProps}
+            />
+          )}
+          renderInlineKanban={(slotProps) => (
+            <KanbanBoardSurface
+              ref={slotProps.surfaceRef}
+              mode="inline"
+              {...slotProps}
+            />
+          )}
+          {...callbacks}
+        />
+      );
+
+      // 1. Open CardDetailDrawer in Inline Cards and make a pending edit without blurring
+      const cardBtn = screen
+        .getByTestId("dashboard-card-table#0:row#0")
+        .querySelector("button")!;
+      fireEvent.click(cardBtn);
+      await waitFor(() => {
+        expect(screen.getByTestId("card-detail-drawer")).toBeInTheDocument();
+      });
+      fireEvent.change(screen.getByTestId("card-drawer-attr-val-0"), {
+        target: { value: "Hoàn thành" }
+      });
+
+      // 2. Open + Thêm thẻ composer in Inline Kanban and type a draft task
+      fireEvent.click(screen.getByTestId("kanban-add-task-btn-0"));
+      fireEvent.change(screen.getByTestId("kanban-add-task-input-0"), {
+        target: { value: "Task mới đang gõ" }
+      });
+
+      // 3. Flush both active inline surfaces concurrently
+      await act(async () => {
+        await editorRef.current?.flush();
+      });
+
+      expect(serverRev).toBe(7);
     });
   });
 });

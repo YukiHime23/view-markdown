@@ -231,12 +231,13 @@ func (s *SQLiteStore) Get(ctx context.Context, canonicalPath string) (*DocumentU
 		activeLens      string
 		sectionJSON     string
 		gridViewsJSON   string
+		cardViewsJSON   string
 		updatedAtUnixMs int64
 	)
 
 	err := s.db.QueryRowContext(ctx, `
 		SELECT canonical_path, last_content_hash, active_lens, kanban_heading_lv,
-		       section_lenses_json, grid_views_json, updated_at_unix_ms
+		       section_lenses_json, grid_views_json, card_views_json, updated_at_unix_ms
 		FROM document_ui_states
 		WHERE canonical_path = ?;
 	`, canonicalPath).Scan(
@@ -246,6 +247,7 @@ func (s *SQLiteStore) Get(ctx context.Context, canonicalPath string) (*DocumentU
 		&state.KanbanHeadingLv,
 		&sectionJSON,
 		&gridViewsJSON,
+		&cardViewsJSON,
 		&updatedAtUnixMs,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -259,6 +261,7 @@ func (s *SQLiteStore) Get(ctx context.Context, canonicalPath string) (*DocumentU
 	state.UpdatedAt = time.UnixMilli(updatedAtUnixMs).UTC()
 	state.SectionLenses = make(map[string]string)
 	state.GridViews = make(map[string]GridViewConfig)
+	state.CardViews = make(map[string]CardViewConfig)
 	state.ScratchNotes = []ScratchNote{}
 
 	if sectionJSON != "" {
@@ -275,6 +278,14 @@ func (s *SQLiteStore) Get(ctx context.Context, canonicalPath string) (*DocumentU
 		}
 		if state.GridViews == nil {
 			state.GridViews = make(map[string]GridViewConfig)
+		}
+	}
+	if cardViewsJSON != "" {
+		if err := json.Unmarshal([]byte(cardViewsJSON), &state.CardViews); err != nil {
+			return nil, fmt.Errorf("sidecar: decode card_views_json for %q: %w", canonicalPath, err)
+		}
+		if state.CardViews == nil {
+			state.CardViews = make(map[string]CardViewConfig)
 		}
 	}
 
@@ -327,6 +338,10 @@ func (s *SQLiteStore) Save(ctx context.Context, state DocumentUIState) error {
 	if err != nil {
 		return fmt.Errorf("sidecar: marshal gridViews: %w", err)
 	}
+	cardBytes, err := json.Marshal(norm.CardViews)
+	if err != nil {
+		return fmt.Errorf("sidecar: marshal cardViews: %w", err)
+	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -343,14 +358,15 @@ func (s *SQLiteStore) Save(ctx context.Context, state DocumentUIState) error {
 	if _, err := conn.ExecContext(ctx, `
 		INSERT INTO document_ui_states (
 			canonical_path, last_content_hash, active_lens, kanban_heading_lv,
-			section_lenses_json, grid_views_json, updated_at_unix_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?)
+			section_lenses_json, grid_views_json, card_views_json, updated_at_unix_ms
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(canonical_path) DO UPDATE SET
 			last_content_hash   = excluded.last_content_hash,
 			active_lens         = excluded.active_lens,
 			kanban_heading_lv   = excluded.kanban_heading_lv,
 			section_lenses_json = excluded.section_lenses_json,
 			grid_views_json     = excluded.grid_views_json,
+			card_views_json     = excluded.card_views_json,
 			updated_at_unix_ms  = excluded.updated_at_unix_ms;
 	`,
 		norm.CanonicalPath,
@@ -359,6 +375,7 @@ func (s *SQLiteStore) Save(ctx context.Context, state DocumentUIState) error {
 		norm.KanbanHeadingLv,
 		string(sectionBytes),
 		string(gridBytes),
+		string(cardBytes),
 		norm.UpdatedAt.UnixMilli(),
 	); err != nil {
 		return fmt.Errorf("sidecar: upsert ui state %q: %w", norm.CanonicalPath, err)

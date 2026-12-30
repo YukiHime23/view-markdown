@@ -329,9 +329,15 @@ button:disabled {
   opacity: 0.55;
 }
 
-.mdui-view-tab.is-implemented .mdui-view-tab-dot {
+.mdui-view-tab.is-implemented .mdui-view-tab-dot,
+.mdui-view-tab.has-structure .mdui-view-tab-dot {
   background: var(--accent);
   opacity: 1;
+}
+
+.mdui-view-tab.no-structure .mdui-view-tab-dot {
+  background: var(--text-subtle);
+  opacity: 0.45;
 }
 
 /* Conflict & Orphaned Banners */

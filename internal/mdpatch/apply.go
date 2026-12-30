@@ -36,6 +36,18 @@ func Apply(raw []byte, doc *mdscan.ParsedDocument, op MutationOp) (PatchResult, 
 		return applyToggleTask(raw, doc, o)
 	case MoveKanbanTaskOp:
 		return applyMoveKanbanTask(raw, doc, o)
+	case AddKanbanTaskOp:
+		return applyAddKanbanTask(raw, doc, o)
+	case AddKanbanColumnOp:
+		return applyAddKanbanColumn(raw, doc, o)
+	case PatchStructuredSectionOp:
+		return applyPatchStructuredSection(raw, doc, o)
+	case ReorderSlidesOp:
+		return applyReorderSlides(raw, doc, o)
+	case InsertSlideOp:
+		return applyInsertSlide(raw, doc, o)
+	case DeleteSlideOp:
+		return applyDeleteSlide(raw, doc, o)
 	case PatchAlertTypeOp:
 		return applyPatchAlertType(raw, doc, o)
 	case AppendMarkdownSnippetOp:

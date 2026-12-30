@@ -92,6 +92,138 @@ export class FrontmatterPatchRequest {
 }
 
 /**
+ * KanbanAddColumnRequest appends a new Kanban heading column.
+ */
+export class KanbanAddColumnRequest {
+    "afterHeadingBlockId": mdscan$0.BlockID;
+    "level": number;
+    "title": string;
+
+    /** Creates a new KanbanAddColumnRequest instance. */
+    constructor($$source: Partial<KanbanAddColumnRequest> = {}) {
+        if (!("afterHeadingBlockId" in $$source)) {
+            this["afterHeadingBlockId"] = "";
+        }
+        if (!("level" in $$source)) {
+            this["level"] = 0;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KanbanAddColumnRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KanbanAddColumnRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KanbanAddColumnRequest($$parsedSource as Partial<KanbanAddColumnRequest>);
+    }
+}
+
+/**
+ * KanbanAddTaskRequest inserts a new task item under TargetHeadingBlockID.
+ */
+export class KanbanAddTaskRequest {
+    "targetHeadingBlockId": mdscan$0.BlockID;
+    "title": string;
+    "targetIndex": number;
+    "headingLevel": number;
+
+    /** Creates a new KanbanAddTaskRequest instance. */
+    constructor($$source: Partial<KanbanAddTaskRequest> = {}) {
+        if (!("targetHeadingBlockId" in $$source)) {
+            this["targetHeadingBlockId"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("targetIndex" in $$source)) {
+            this["targetIndex"] = 0;
+        }
+        if (!("headingLevel" in $$source)) {
+            this["headingLevel"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KanbanAddTaskRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KanbanAddTaskRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KanbanAddTaskRequest($$parsedSource as Partial<KanbanAddTaskRequest>);
+    }
+}
+
+/**
+ * KanbanMoveRequest moves a top-level Kanban task item across or within columns.
+ */
+export class KanbanMoveRequest {
+    "taskBlockId": mdscan$0.BlockID;
+    "targetHeadingBlockId": mdscan$0.BlockID;
+    "targetIndex": number;
+    "headingLevel": number;
+
+    /** Creates a new KanbanMoveRequest instance. */
+    constructor($$source: Partial<KanbanMoveRequest> = {}) {
+        if (!("taskBlockId" in $$source)) {
+            this["taskBlockId"] = "";
+        }
+        if (!("targetHeadingBlockId" in $$source)) {
+            this["targetHeadingBlockId"] = "";
+        }
+        if (!("targetIndex" in $$source)) {
+            this["targetIndex"] = 0;
+        }
+        if (!("headingLevel" in $$source)) {
+            this["headingLevel"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KanbanMoveRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KanbanMoveRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KanbanMoveRequest($$parsedSource as Partial<KanbanMoveRequest>);
+    }
+}
+
+/**
+ * SlideInsertRequest inserts a new slide after AfterSlideIndex (-1..N-1).
+ */
+export class SlideInsertRequest {
+    "afterSlideIndex": number;
+    "contentMarkdown": string;
+
+    /** Creates a new SlideInsertRequest instance. */
+    constructor($$source: Partial<SlideInsertRequest> = {}) {
+        if (!("afterSlideIndex" in $$source)) {
+            this["afterSlideIndex"] = 0;
+        }
+        if (!("contentMarkdown" in $$source)) {
+            this["contentMarkdown"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SlideInsertRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SlideInsertRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SlideInsertRequest($$parsedSource as Partial<SlideInsertRequest>);
+    }
+}
+
+/**
  * SplitWindowRequest configures opening a document in a secondary window with an initial lens.
  */
 export class SplitWindowRequest {
@@ -121,6 +253,37 @@ export class SplitWindowRequest {
 }
 
 /**
+ * StructuredSectionPatchRequest updates title, key-values, and/or body of a StructuredSection.
+ */
+export class StructuredSectionPatchRequest {
+    "headingBlockId": mdscan$0.BlockID;
+    "title"?: string | null;
+    "keyValues"?: mdpatch$0.SectionKeyValueEntry[] | null;
+    "bodyMarkdown"?: string | null;
+
+    /** Creates a new StructuredSectionPatchRequest instance. */
+    constructor($$source: Partial<StructuredSectionPatchRequest> = {}) {
+        if (!("headingBlockId" in $$source)) {
+            this["headingBlockId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new StructuredSectionPatchRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): StructuredSectionPatchRequest {
+        const $$createField2_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keyValues" in $$parsedSource) {
+            $$parsedSource["keyValues"] = $$createField2_0($$parsedSource["keyValues"]);
+        }
+        return new StructuredSectionPatchRequest($$parsedSource as Partial<StructuredSectionPatchRequest>);
+    }
+}
+
+/**
  * TablePatchRequest carries surgical cell, row, column, alignment, or row-order mutations for a GFM table.
  */
 export class TablePatchRequest {
@@ -144,11 +307,11 @@ export class TablePatchRequest {
      * Creates a new TablePatchRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): TablePatchRequest {
-        const $$createField1_0 = $$createType4;
-        const $$createField2_0 = $$createType6;
-        const $$createField3_0 = $$createType8;
-        const $$createField4_0 = $$createType10;
-        const $$createField5_0 = $$createType11;
+        const $$createField1_0 = $$createType7;
+        const $$createField2_0 = $$createType9;
+        const $$createField3_0 = $$createType11;
+        const $$createField4_0 = $$createType13;
+        const $$createField5_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("cellEdits" in $$parsedSource) {
             $$parsedSource["cellEdits"] = $$createField1_0($$parsedSource["cellEdits"]);
@@ -206,12 +369,15 @@ export class WindowBootstrapDTO {
 const $$createType0 = FrontmatterEntryDTO.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = mdpatch$0.TableCellEdit.createFrom;
+const $$createType3 = mdpatch$0.SectionKeyValueEntry.createFrom;
 const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = mdpatch$0.TableRowOp.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = mdpatch$0.TableColOp.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = mdpatch$0.TableAlignOp.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Array($Create.Any);
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = mdpatch$0.TableCellEdit.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = mdpatch$0.TableRowOp.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = mdpatch$0.TableColOp.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = mdpatch$0.TableAlignOp.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = $Create.Array($Create.Any);

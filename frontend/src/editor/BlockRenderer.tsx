@@ -4,10 +4,13 @@ import {
   TableAlign,
   type Block,
   type BlockID,
+  type ParsedDocument,
   type TaskItem
 } from "../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
+import type { CardViewConfig } from "../../bindings/github.com/antigravity/mdui/internal/sidecar/models.js";
 import type {
   ActiveSurfaceHandle,
+  InlineCardsSlotProps,
   InlineGridSlotProps,
   SurfaceHighlightState
 } from "../shell/surfaceContracts.ts";
@@ -23,9 +26,12 @@ export interface BlockRendererProps {
   block: Block;
   sessionId: string;
   revision: number;
+  document?: ParsedDocument | null;
   tableIndex?: number;
+  kanbanClusterKey?: string;
   sectionLenses: Record<string, string | undefined>;
   gridViews: Record<string, InlineGridSlotProps["gridConfig"]>;
+  cardViews?: { [_ in string]?: CardViewConfig };
   isFocused: boolean;
   isEditing: boolean;
   readOnly?: boolean;
@@ -33,6 +39,7 @@ export interface BlockRendererProps {
   highlight?: SurfaceHighlightState;
   activeEditorRef?: React.RefObject<BlockProseEditorHandle>;
   inlineGridRef?: React.Ref<ActiveSurfaceHandle>;
+  inlineCardsRef?: React.Ref<ActiveSurfaceHandle>;
   widgetRef?: React.Ref<ActiveSurfaceHandle>;
   onFocusBlock: (blockId: BlockID) => void;
   onStartEdit: (blockId: BlockID) => void;
@@ -40,10 +47,14 @@ export interface BlockRendererProps {
   onReplaceBlock: (blockId: BlockID, nextMarkdown: string) => Promise<void> | void;
   onToggleTask: (taskBlockId: BlockID, checked: boolean) => Promise<void> | void;
   onChangeAlertType?: (blockId: BlockID, alertType: string) => Promise<void> | void;
-  onUpdateSectionLens: (tableKey: string, mode: SectionLensMode) => void;
+  onUpdateSectionLens: (sectionKey: string, mode: SectionLensMode) => void;
   onPatchTable: InlineGridSlotProps["onPatchTable"];
   onUpdateGridView: InlineGridSlotProps["onUpdateGridView"];
+  onPatchStructuredSection?: InlineCardsSlotProps["onPatchStructuredSection"];
+  onUpdateCardView?: InlineCardsSlotProps["onUpdateCardView"];
+  onAppendTemplate?: InlineCardsSlotProps["onAppendTemplate"];
   renderInlineDataGrid?: (props: InlineGridSlotProps) => ReactNode;
+  renderInlineCards?: (props: InlineCardsSlotProps) => ReactNode;
   renderInlineMath?: (latex: string, key: string) => ReactNode;
 }
 
@@ -181,7 +192,7 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return Boolean(
     target.closest(
-      "a, button, input, select, textarea, label, [data-section-lens-pill], [data-inline-datagrid], [data-block-editor]"
+      "a, button, input, select, textarea, label, [data-section-lens-pill], [data-inline-datagrid], [data-inline-cards], [data-inline-kanban], [data-block-editor]"
     )
   );
 }
@@ -190,9 +201,12 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
   block,
   sessionId,
   revision,
+  document = null,
   tableIndex = 0,
+  kanbanClusterKey,
   sectionLenses,
   gridViews,
+  cardViews,
   isFocused,
   isEditing,
   readOnly = false,
@@ -200,6 +214,7 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
   highlight,
   activeEditorRef,
   inlineGridRef,
+  inlineCardsRef,
   widgetRef,
   onFocusBlock,
   onStartEdit,
@@ -210,7 +225,11 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
   onUpdateSectionLens,
   onPatchTable,
   onUpdateGridView,
+  onPatchStructuredSection,
+  onUpdateCardView,
+  onAppendTemplate,
   renderInlineDataGrid,
+  renderInlineCards,
   renderInlineMath
 }) => {
   const [copied, setCopied] = useState(false);
@@ -377,7 +396,7 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
         const level = Math.min(6, Math.max(1, block.Heading?.Level ?? 1));
         const text = block.Heading?.Text || stripHeadingSyntax(block.RawMarkdown);
         const Tag = `h${level}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
-        return (
+        const headingEl = (
           <Tag className={`mdui-doc-heading mdui-doc-h${level}`}>
             <InlineMarkdownView
               text={text}
@@ -385,6 +404,28 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
               renderInlineMath={renderInlineMath}
             />
           </Tag>
+        );
+        if (!kanbanClusterKey) {
+          return headingEl;
+        }
+        return (
+          <div
+            className="mdui-doc-kanban-anchor"
+            data-kanban-cluster-key={kanbanClusterKey}
+          >
+            <div
+              className="mdui-doc-kanban-pill-anchor"
+              data-section-lens-pill="true"
+            >
+              <SectionLensPill
+                sectionKey={kanbanClusterKey}
+                kind="kanban"
+                activeMode="wysiwyg"
+                onChange={(mode) => onUpdateSectionLens(kanbanClusterKey, mode)}
+              />
+            </div>
+            {headingEl}
+          </div>
         );
       }
 
@@ -501,8 +542,13 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
 
       case BlockKind.BlockKindTable: {
         const tableKey = `table#${tableIndex}`;
+        const rawMode = sectionLenses[tableKey];
         const activeMode: SectionLensMode =
-          sectionLenses[tableKey] === "datagrid" ? "datagrid" : "wysiwyg";
+          rawMode === "datagrid"
+            ? "datagrid"
+            : rawMode === "cards"
+              ? "cards"
+              : "wysiwyg";
         const table = block.Table;
         const extraSet = new Set(table?.ExtraCells ?? []);
 
@@ -512,9 +558,14 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
             data-table-key={tableKey}
             data-testid={`doc-table-${tableIndex}`}
           >
-            <div className="mdui-doc-table-pill-anchor" data-section-lens-pill="true">
+            <div
+              className={`mdui-doc-table-pill-anchor${activeMode !== "wysiwyg" ? " is-inline-active" : ""}`}
+              data-section-lens-pill="true"
+            >
               <SectionLensPill
+                sectionKey={tableKey}
                 tableKey={tableKey}
+                kind="table"
                 activeMode={activeMode}
                 onChange={(mode) => onUpdateSectionLens(tableKey, mode)}
               />
@@ -534,6 +585,24 @@ export const BlockRenderer: React.FC<BlockRendererProps> = ({
                   onUpdateGridView,
                   surfaceRef: inlineGridRef
                 } as InlineGridSlotProps & { surfaceRef?: React.Ref<ActiveSurfaceHandle> })}
+              </div>
+            ) : activeMode === "cards" && renderInlineCards ? (
+              <div data-inline-cards="true" className="mdui-doc-inline-cards">
+                {renderInlineCards({
+                  sessionId,
+                  revision,
+                  document,
+                  sourceKey: tableKey,
+                  cardViews,
+                  readOnly,
+                  highlight,
+                  surfaceRef: inlineCardsRef,
+                  onPatchTable,
+                  onPatchStructuredSection:
+                    onPatchStructuredSection ?? (async () => null),
+                  onUpdateCardView: onUpdateCardView ?? (async () => null),
+                  onAppendTemplate: onAppendTemplate ?? (async () => null)
+                })}
               </div>
             ) : (
               <div className="mdui-doc-table-scroll">

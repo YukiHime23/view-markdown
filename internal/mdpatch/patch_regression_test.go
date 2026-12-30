@@ -525,3 +525,94 @@ func TestRegression_FuzzLikeMixedOpsInvariants(t *testing.T) {
 		}
 	}
 }
+
+func TestRegression_ConsecutiveEmptySlidesDeleteOrReorderCreatesFakeFrontmatter(t *testing.T) {
+	raw := []byte("# S0\n\n---\n\n---\n\n---\n\n# S3\n")
+
+	t.Run("delete_first_slide_before_consecutive_breaks", func(t *testing.T) {
+		doc := scanMust(t, raw)
+		if doc.Frontmatter != nil || len(doc.Slides) != 4 {
+			t.Fatalf("unexpected initial scan: fm=%+v slides=%d", doc.Frontmatter, len(doc.Slides))
+		}
+		res, err := Apply(raw, doc, DeleteSlideOp{SlideIndex: 0})
+		if err != nil {
+			t.Fatalf("DeleteSlideOp(0) err: %v", err)
+		}
+		docAfter := scanMust(t, res.NewBytes)
+		if docAfter.Frontmatter != nil {
+			t.Fatalf("DeleteSlideOp(0) turned consecutive empty slides into fake Frontmatter: fm=%+v slides=%d raw=%q",
+				docAfter.Frontmatter, len(docAfter.Slides), string(res.NewBytes))
+		}
+		if len(docAfter.Slides) != 3 {
+			t.Fatalf("expected 3 slides remaining after deleting 1 of 4, got %d; raw=%q",
+				len(docAfter.Slides), string(res.NewBytes))
+		}
+	})
+
+	t.Run("reorder_empty_slides_to_front_creates_fake_frontmatter", func(t *testing.T) {
+		doc := scanMust(t, raw)
+		res, err := Apply(raw, doc, ReorderSlidesOp{SlideOrder: []int{1, 2, 0, 3}})
+		if err != nil {
+			t.Fatalf("ReorderSlidesOp err: %v", err)
+		}
+		docAfter := scanMust(t, res.NewBytes)
+		if docAfter.Frontmatter != nil {
+			t.Fatalf("ReorderSlidesOp moving empty slides to start turned them into fake Frontmatter: fm=%+v slides=%d raw=%q",
+				docAfter.Frontmatter, len(docAfter.Slides), string(res.NewBytes))
+		}
+		if len(docAfter.Slides) != 4 {
+			t.Fatalf("expected 4 slides after reorder, got %d; raw=%q", len(docAfter.Slides), string(res.NewBytes))
+		}
+	})
+}
+
+func TestRegression_PatchStructuredSection_BoldKeyColonMismatch(t *testing.T) {
+	raw := []byte("## Schedule\n\n### Morning\n\n- **Time 10:30**: Standup\n- **Owner**: Team A\n\nNotes.\n")
+	doc := scanMust(t, raw)
+	if len(doc.StructuredSectionGroups) != 1 || len(doc.StructuredSectionGroups[0].Sections) != 1 {
+		t.Fatalf("expected 1 structured section, got %+v", doc.StructuredSectionGroups)
+	}
+	sec := doc.StructuredSectionGroups[0].Sections[0]
+
+	kvs := make([]SectionKeyValueEntry, 0, len(sec.KeyValues))
+	for _, kv := range sec.KeyValues {
+		b := kv.BoldKey
+		kvs = append(kvs, SectionKeyValueEntry{Key: kv.Key, Value: kv.Value, BoldKey: &b})
+	}
+	newBody := "Updated notes."
+	res, err := Apply(raw, doc, PatchStructuredSectionOp{
+		HeadingBlockID: sec.HeadingBlockID,
+		KeyValues:      &kvs,
+		BodyMarkdown:   &newBody,
+	})
+	if err != nil {
+		t.Fatalf("mdscan accepted key %q in StructuredSection, but mdpatch rejected it: %v", sec.KeyValues[0].Key, err)
+	}
+	assertOnlyTouchedChanged(t, raw, res)
+}
+
+func TestRegression_PatchStructuredSection_AddKVClearBodyNoTrailingNewline(t *testing.T) {
+	raw := []byte("### Sec 1\n\n- A: 1\n\n### Sec 2\n\nOld Body")
+	doc := scanMust(t, raw)
+	var sec2ID mdscan.BlockID
+	for _, b := range doc.Blocks {
+		if b.Kind == mdscan.BlockKindHeading && b.Heading != nil && b.Heading.Text == "Sec 2" {
+			sec2ID = b.ID
+			break
+		}
+	}
+	kvs := []SectionKeyValueEntry{{Key: "B", Value: "2"}}
+	emptyBody := ""
+	res, err := Apply(raw, doc, PatchStructuredSectionOp{
+		HeadingBlockID: sec2ID,
+		KeyValues:      &kvs,
+		BodyMarkdown:   &emptyBody,
+	})
+	if err != nil {
+		t.Fatalf("PatchStructuredSectionOp err: %v", err)
+	}
+	assertOnlyTouchedChanged(t, raw, res)
+	if strings.HasSuffix(string(res.NewBytes), "\n") {
+		t.Fatalf("added trailing newline at EOF when original had TrailingNewline=false: %q", string(res.NewBytes))
+	}
+}

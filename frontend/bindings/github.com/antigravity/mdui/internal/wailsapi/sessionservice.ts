@@ -25,6 +25,24 @@ import * as sidecar$0 from "../sidecar/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AddKanbanColumn appends a new Kanban heading column.
+ */
+export function AddKanbanColumn(sessionID: string, baseRev: number, req: $models.KanbanAddColumnRequest): $CancellablePromise<session$0.SessionViewDTO | null> {
+    return $Call.ByID(2125107178, sessionID, baseRev, req).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * AddKanbanTask inserts a new top-level task item into a Kanban column.
+ */
+export function AddKanbanTask(sessionID: string, baseRev: number, req: $models.KanbanAddTaskRequest): $CancellablePromise<session$0.SessionViewDTO | null> {
+    return $Call.ByID(3818822965, sessionID, baseRev, req).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * AppendTemplate appends a Markdown snippet strictly at the end of the document.
  */
 export function AppendTemplate(sessionID: string, baseRev: number, snippetMarkdown: string): $CancellablePromise<session$0.SessionViewDTO | null> {
@@ -50,6 +68,33 @@ export function CloseTab(sessionID: string, windowID: string): $CancellablePromi
 }
 
 /**
+ * DeleteSlide deletes the slide at slideIndex along with one adjacent root thematic break.
+ */
+export function DeleteSlide(sessionID: string, baseRev: number, slideIndex: number): $CancellablePromise<session$0.SessionViewDTO | null> {
+    return $Call.ByID(156438624, sessionID, baseRev, slideIndex).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * InsertSlide inserts a new slide segment after req.AfterSlideIndex (-1..N-1).
+ */
+export function InsertSlide(sessionID: string, baseRev: number, req: $models.SlideInsertRequest): $CancellablePromise<session$0.SessionViewDTO | null> {
+    return $Call.ByID(3205805810, sessionID, baseRev, req).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * MoveKanbanTask moves a top-level Kanban task item (and its subtree) to TargetIndex under TargetHeadingBlockID.
+ */
+export function MoveKanbanTask(sessionID: string, baseRev: number, req: $models.KanbanMoveRequest): $CancellablePromise<session$0.SessionViewDTO | null> {
+    return $Call.ByID(3521753671, sessionID, baseRev, req).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * OpenFile opens path in the shared in-RAM session manager for windowID.
  */
 export function OpenFile(path: string, windowID: string): $CancellablePromise<session$0.SessionViewDTO | null> {
@@ -63,6 +108,15 @@ export function OpenFile(path: string, windowID: string): $CancellablePromise<se
  */
 export function PatchFrontmatter(sessionID: string, baseRev: number, req: $models.FrontmatterPatchRequest): $CancellablePromise<session$0.SessionViewDTO | null> {
     return $Call.ByID(3556197688, sessionID, baseRev, req).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * PatchStructuredSection surgically updates a StructuredSection's title, Key: Value attributes, and/or body.
+ */
+export function PatchStructuredSection(sessionID: string, baseRev: number, req: $models.StructuredSectionPatchRequest): $CancellablePromise<session$0.SessionViewDTO | null> {
+    return $Call.ByID(276751156, sessionID, baseRev, req).then(($result: any) => {
         return $$createType1($result);
     });
 }
@@ -90,6 +144,15 @@ export function Redo(sessionID: string): $CancellablePromise<session$0.SessionVi
  */
 export function RegisterWorkspaceRoot(sessionID: string, rootDir: string): $CancellablePromise<void> {
     return $Call.ByID(1351587274, sessionID, rootDir);
+}
+
+/**
+ * ReorderSlides reorders root thematic-break slide segments according to slideOrder.
+ */
+export function ReorderSlides(sessionID: string, baseRev: number, slideOrder: number[]): $CancellablePromise<session$0.SessionViewDTO | null> {
+    return $Call.ByID(731803505, sessionID, baseRev, slideOrder).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**

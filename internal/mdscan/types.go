@@ -157,6 +157,46 @@ type KanbanSection struct {
 	FooterNoteIDs  []BlockID
 }
 
+// SectionKeyValue represents a single "- Key: Value" or "- **Key**: Value"
+// attribute line in a StructuredSection's leading attribute list.
+type SectionKeyValue struct {
+	Key      string
+	Value    string
+	BoldKey  bool
+	ListMark byte // '-', '*', '+'
+}
+
+// StructuredSection represents a sibling heading section with optional leading
+// Key: Value attributes and trailing Markdown body blocks (Lens 4).
+type StructuredSection struct {
+	HeadingBlockID  BlockID
+	Level           int
+	Title           string
+	AttrListBlockID BlockID // empty if this sibling has no leading Key: Value list
+	KeyValues       []SectionKeyValue
+	BodyBlockIDs    []BlockID
+	BodyMarkdown    string
+}
+
+// StructuredSectionGroup groups contiguous sibling StructuredSections of the
+// same heading level under a common enclosing parent heading (or root).
+type StructuredSectionGroup struct {
+	Anchor          string // "sections#0", "sections#1", ...
+	ParentTitle     string
+	ParentHeadingID BlockID
+	Level           int // 2..4
+	Sections        []StructuredSection
+}
+
+// SlideSegment represents a single slide partitioned by root thematic breaks (Lens 5).
+type SlideSegment struct {
+	Index         int
+	Title         string
+	BlockIDs      []BlockID
+	BreakBeforeID BlockID // empty on slide 0
+	BreakAfterID  BlockID // empty on last slide
+}
+
 // ScanWarning reports non-fatal anomalies detected during scanning.
 type ScanWarning struct {
 	Code    string
@@ -168,11 +208,14 @@ type ScanWarning struct {
 // ParsedDocument is the full scan result of a Markdown file.
 // RangeIndex and TaskMarkerIndex stay strictly on the Go side (json:"-").
 type ParsedDocument struct {
-	Style           FileStyle
-	Frontmatter     *FrontmatterBlock
-	Blocks          []Block
-	KanbanSections  []KanbanSection
-	Warnings        []ScanWarning
-	RangeIndex      map[BlockID]ByteRange `json:"-"`
-	TaskMarkerIndex map[BlockID]ByteRange `json:"-"`
+	Style                   FileStyle
+	Frontmatter             *FrontmatterBlock
+	Blocks                  []Block
+	KanbanSections          []KanbanSection
+	KanbanByLevel           map[int][]KanbanSection `json:",omitempty"`
+	StructuredSectionGroups []StructuredSectionGroup
+	Slides                  []SlideSegment
+	Warnings                []ScanWarning
+	RangeIndex              map[BlockID]ByteRange `json:"-"`
+	TaskMarkerIndex         map[BlockID]ByteRange `json:"-"`
 }

@@ -3,7 +3,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { FileStyle } from "../../../bindings/github.com/antigravity/mdui/internal/mdscan/models.js";
 import { SessionViewDTO } from "../../../bindings/github.com/antigravity/mdui/internal/session/models.js";
 import {
+  CardViewConfig,
   DocumentUIState,
+  GridFilterRule,
+  GridSortRule,
+  GridViewConfig,
   LensKind
 } from "../../../bindings/github.com/antigravity/mdui/internal/sidecar/models.js";
 import { StatusBar } from "../StatusBar.tsx";
@@ -100,5 +104,51 @@ describe("StatusBar", () => {
     const le = screen.getByTestId("status-line-ending");
     expect(le).toHaveTextContent("Mixed (LF/CRLF)");
     expect(le).toHaveAttribute("title", expect.stringContaining("LF=12, CRLF=4"));
+  });
+
+  it("summarizes cardViews (searchQuery + attributeFilters) and kanbanHeadingLv in Sidecar-Only Filter Badge and resets on × click", () => {
+    const onResetSidecarViewRules = vi.fn();
+    const session = makeSession({
+      uiState: new DocumentUIState({
+        activeLens: LensKind.LensCards,
+        kanbanHeadingLv: 3,
+        sectionLenses: { "table#0": "cards" },
+        gridViews: {
+          "table#0": new GridViewConfig({
+            sort: [new GridSortRule({ column: "Tên", direction: "asc" })],
+            filters: [new GridFilterRule({ column: "Trạng thái", op: "equals", value: "Mở" })]
+          })
+        },
+        cardViews: {
+          "table#0": new CardViewConfig({
+            searchQuery: "kiểm thử",
+            attributeFilters: {
+              "Trạng thái": ["Đang làm"],
+              "Phụ trách": ["An", "Bình"]
+            }
+          })
+        }
+      })
+    });
+
+    render(
+      <StatusBar
+        session={session}
+        activeLens={LensKind.LensCards}
+        onResetSidecarViewRules={onResetSidecarViewRules}
+      />
+    );
+
+    const badge = screen.getByTestId("sidecar-filter-badge");
+    // 1 sort + 1 grid filter + 3 card rules (1 search + 2 attr filters) + 1 section + 1 kanban H3 = 7
+    expect(badge).toHaveTextContent("Cards: 3");
+    expect(badge).toHaveTextContent("Kanban H3");
+    expect(badge).toHaveTextContent("Section: 1");
+    expect(screen.getByTestId("status-sidecar-pill")).toHaveTextContent("(7 view rules)");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Đặt lại quy tắc hiển thị Sidecar" })
+    );
+    expect(onResetSidecarViewRules).toHaveBeenCalledTimes(1);
   });
 });
